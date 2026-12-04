@@ -76,5 +76,4 @@ export const updateDevice = (address: string, patch: DeviceUpdatePatch): Promise
 
 export const checkUpdate = (): Promise<UpdateInfo> => invoke<UpdateInfo>('check_update');
 
-export const installUpdate = (downloadUrl: string, assetName: string): Promise<void> =>
-  invoke('install_update', { downloadUrl, assetName });
+export const installUpdate = (): Promise<void> => invoke('install_update');

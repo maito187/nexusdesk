@@ -55,11 +55,9 @@ export type UpdateInfo = {
   latest_version: string;
   release_name: string;
   notes: string;
-  download_url: string | null;
-  asset_name: string | null;
-  asset_size: number | null;
   release_url: string;
   available: boolean;
+  installable: boolean;
 };
 
 export type DeviceTab = 'Recientes' | 'Favoritos' | 'Todos los dispositivos';

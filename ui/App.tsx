@@ -42,17 +42,23 @@ export function App() {
 
   useEffect(() => {
     let mounted = true;
-    void checkUpdate()
-      .then((info) => {
-        if (mounted) {
-          setUpdateInfo(info);
-        }
-      })
-      .catch(() => {
-        // Silent on startup so offline LAN environments are never disturbed.
-      });
+    const pollUpdates = () => {
+      void checkUpdate()
+        .then((info) => {
+          if (mounted) {
+            setUpdateInfo(info);
+          }
+        })
+        .catch(() => {
+          // Silent on background checks so offline LAN environments are never disturbed.
+        });
+    };
+
+    pollUpdates();
+    const timer = setInterval(pollUpdates, 30 * 60 * 1000);
     return () => {
       mounted = false;
+      clearInterval(timer);
     };
   }, []);
 
@@ -91,8 +97,10 @@ export function App() {
     try {
       const info = await checkUpdate();
       setUpdateInfo(info);
-      if (info.available) {
+      if (info.available && info.installable) {
         setNotice(`Nueva actualización disponible: v${info.latest_version}`);
+      } else if (info.available) {
+        setNotice(`Hay una nueva versión (v${info.latest_version}), pero sin instalador publicado aún.`);
       } else {
         setNotice(`Ya tienes la última versión (v${info.current_version}).`);
       }
@@ -104,11 +112,11 @@ export function App() {
   };
 
   const handleInstallUpdate = async () => {
-    if (!updateInfo?.download_url || !updateInfo.asset_name) return;
+    if (!updateInfo?.available || !updateInfo.installable) return;
     setUpdating(true);
     setError('');
     try {
-      await installUpdate(updateInfo.download_url, updateInfo.asset_name);
+      await installUpdate();
     } catch (err) {
       setError(String(err));
       setUpdating(false);
@@ -161,7 +169,7 @@ export function App() {
           </div>
         )}
 
-        {updateInfo?.available && updateInfo.download_url && updateInfo.asset_name && (
+        {updateInfo?.available && updateInfo.installable && (
           <div className="update-banner">
             <Download size={16} />
             <span>
@@ -210,7 +218,7 @@ export function App() {
           {status?.listening ? `Receptor activo · TCP ${HOST_PORT}` : 'Receptor inactivo'}
         </span>
         <span>Servidor: conexión directa</span>
-        {updateInfo?.available && updateInfo.download_url && updateInfo.asset_name ? (
+        {updateInfo?.available && updateInfo.installable ? (
           <button className="primary" disabled={updating} onClick={() => void handleInstallUpdate()}>
             <Download size={14} />
             {updating ? 'Actualizando…' : `Actualizar a v${updateInfo.latest_version}`}
@@ -221,7 +229,7 @@ export function App() {
             {checkingUpdate ? 'Comprobando…' : 'Buscar actualizaciones'}
           </button>
         )}
-        <span className="version">NexusDesk {updateInfo?.current_version ?? '0.1.1'}</span>
+        <span className="version">NexusDesk {updateInfo?.current_version ?? '0.1.2'}</span>
       </footer>
 
       {status?.pending && (

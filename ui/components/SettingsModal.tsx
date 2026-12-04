@@ -30,7 +30,7 @@ export function SettingsModal({
         </button>
 
         <h2>Configuración y seguridad</h2>
-        <p className="muted">NexusDesk · versión {updateInfo?.current_version ?? '0.1.1'}</p>
+        <p className="muted">NexusDesk · versión {updateInfo?.current_version ?? '0.1.2'}</p>
 
         <h3>Actualizaciones</h3>
         <p>
@@ -43,7 +43,7 @@ export function SettingsModal({
             <RefreshCw size={15} />
             {checkingUpdate ? 'Comprobando…' : 'Buscar actualizaciones'}
           </button>
-          {updateInfo?.available && updateInfo.download_url && updateInfo.asset_name && (
+          {updateInfo?.available && updateInfo.installable && (
             <button className="primary" disabled={updating} onClick={onInstallUpdate}>
               <Download size={15} />
               {updating ? 'Descargando…' : `Actualizar a v${updateInfo.latest_version}`}

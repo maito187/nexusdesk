@@ -221,12 +221,8 @@ pub async fn check_update() -> std::result::Result<UpdateInfo, String> {
 }
 
 #[tauri::command]
-pub async fn install_update(
-    app: tauri::AppHandle,
-    download_url: String,
-    asset_name: String,
-) -> std::result::Result<(), String> {
-    download_and_launch_installer(&app, &download_url, &asset_name)
+pub async fn install_update(app: tauri::AppHandle) -> std::result::Result<(), String> {
+    download_and_launch_installer(&app)
         .await
         .map_err(err_string)
 }

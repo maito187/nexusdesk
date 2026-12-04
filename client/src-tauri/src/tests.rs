@@ -26,7 +26,7 @@ use crate::{
     },
     screen::bgra_to_rgb,
     state::{new_pairing_code, AppState, InnerState, SharedApp},
-    updater::{is_newer_version, parse_semver},
+    updater::{is_newer_version, parse_semver, parse_sha256_digest},
 };
 
 struct TempInbox(PathBuf);
@@ -325,4 +325,12 @@ fn semver_comparison_detects_updates() {
     assert!(is_newer_version("0.2.0", "0.1.9"));
     assert!(!is_newer_version("v0.1.0", "0.1.0"));
     assert!(!is_newer_version("0.0.9", "0.1.0"));
+    assert_eq!(
+        parse_sha256_digest(
+            "sha256:1F55C1C43BCF2568AFA62C1BF43533AB4BFC0F042AC3E21A01C24F7CC867ACB9"
+        )
+        .as_deref(),
+        Some("1f55c1c43bcf2568afa62c1bf43533ab4bfc0f042ac3e21a01c24f7cc867acb9")
+    );
+    assert!(parse_sha256_digest("sha256:bad").is_none());
 }
