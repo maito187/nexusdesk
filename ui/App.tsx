@@ -135,8 +135,29 @@ export function App() {
       <main>
         <header>
           <span className="eyebrow">ESPACIO DE TRABAJO</span>
-          <div className="badge">
-            <LockKeyhole size={13} /> Acceso autorizado
+          <div className="header-actions">
+            {updateInfo?.available && updateInfo.installable ? (
+              <button
+                className="header-update primary"
+                disabled={updating}
+                onClick={() => void handleInstallUpdate()}
+              >
+                <Download size={13} />
+                {updating ? 'Actualizando…' : `Actualizar a v${updateInfo.latest_version}`}
+              </button>
+            ) : (
+              <button
+                className="header-update"
+                disabled={checkingUpdate}
+                onClick={() => void handleCheckUpdate()}
+              >
+                <RefreshCw size={13} />
+                {checkingUpdate ? 'Comprobando…' : 'Buscar actualizaciones'}
+              </button>
+            )}
+            <div className="badge">
+              <LockKeyhole size={13} /> Acceso autorizado
+            </div>
           </div>
         </header>
 
@@ -165,19 +186,6 @@ export function App() {
             {notice}
             <button title="Cerrar aviso" onClick={() => setNotice('')}>
               <X size={16} />
-            </button>
-          </div>
-        )}
-
-        {updateInfo?.available && updateInfo.installable && (
-          <div className="update-banner">
-            <Download size={16} />
-            <span>
-              Actualización disponible: <b>v{updateInfo.latest_version}</b>
-            </span>
-            <button className="primary" disabled={updating} onClick={() => void handleInstallUpdate()}>
-              <Download size={15} />
-              {updating ? 'Descargando e instalando…' : 'Actualizar ahora'}
             </button>
           </div>
         )}
@@ -218,18 +226,7 @@ export function App() {
           {status?.listening ? `Receptor activo · TCP ${HOST_PORT}` : 'Receptor inactivo'}
         </span>
         <span>Servidor: conexión directa</span>
-        {updateInfo?.available && updateInfo.installable ? (
-          <button className="primary" disabled={updating} onClick={() => void handleInstallUpdate()}>
-            <Download size={14} />
-            {updating ? 'Actualizando…' : `Actualizar a v${updateInfo.latest_version}`}
-          </button>
-        ) : (
-          <button disabled={checkingUpdate} onClick={() => void handleCheckUpdate()}>
-            <RefreshCw size={14} />
-            {checkingUpdate ? 'Comprobando…' : 'Buscar actualizaciones'}
-          </button>
-        )}
-        <span className="version">NexusDesk {updateInfo?.current_version ?? '0.1.2'}</span>
+        <span className="version">NexusDesk {updateInfo?.current_version ?? '0.1.3'}</span>
       </footer>
 
       {status?.pending && (
@@ -242,11 +239,7 @@ export function App() {
       {settingsOpen && (
         <SettingsModal
           inbox={status?.inbox}
-          updateInfo={updateInfo}
-          checkingUpdate={checkingUpdate}
-          updating={updating}
-          onCheckUpdate={() => void handleCheckUpdate()}
-          onInstallUpdate={() => void handleInstallUpdate()}
+          version={updateInfo?.current_version ?? '0.1.3'}
           onRotateCode={() => void runAction(rotateCode)}
           onClose={() => setSettingsOpen(false)}
         />

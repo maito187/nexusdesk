@@ -4,7 +4,7 @@
   <p><strong>Escritorio remoto cifrado para redes locales (LAN / Tailscale) en Windows</strong></p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-0.1.2%20LAN-0078ff?style=flat-square" alt="Versión 0.1.2 LAN" />
+    <img src="https://img.shields.io/badge/version-0.1.3%20LAN-0078ff?style=flat-square" alt="Versión 0.1.3 LAN" />
     <img src="https://img.shields.io/badge/Rust-Tauri%202-f74c00?style=flat-square&logo=rust&logoColor=white" alt="Rust + Tauri 2" />
     <img src="https://img.shields.io/badge/React-TypeScript-3178c6?style=flat-square&logo=react&logoColor=white" alt="React + TypeScript" />
     <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078d4?style=flat-square" alt="Windows x64" />

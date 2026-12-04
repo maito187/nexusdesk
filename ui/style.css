@@ -288,6 +288,32 @@ header {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 33px;
+  gap: 12px;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.header-update {
+  font-size: 11px;
+  padding: 5px 10px;
+  border-radius: 20px;
+  border: 1px solid #34353b;
+  color: #bdbec7;
+}
+
+.header-update.primary {
+  background: #0078ff;
+  border-color: #1687ff;
+  color: white;
+  font-weight: 600;
+}
+
+.header-update.primary:hover {
+  background: #1687ff;
 }
 
 .badge {
@@ -703,22 +729,6 @@ footer span {
   gap: 7px;
 }
 
-footer button {
-  font-size: 10px;
-  padding: 5px 9px;
-  border: 1px solid #3c404a;
-}
-
-footer button.primary {
-  background: #0078ff;
-  border-color: #1687ff;
-  color: white;
-}
-
-footer button.primary:hover {
-  background: #1687ff;
-}
-
 footer .version {
   margin-left: auto;
   color: #6c7280;
@@ -726,8 +736,7 @@ footer .version {
 
 .alert,
 .notice,
-.active-banner,
-.update-banner {
+.active-banner {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -735,26 +744,6 @@ footer .version {
   padding: 10px 12px;
   margin-top: 15px;
   font-size: 12px;
-}
-
-.update-banner {
-  background: #1c2c40;
-  border: 1px solid #2c4a6e;
-  color: #cfe4ff;
-  flex-wrap: wrap;
-}
-
-.update-banner button {
-  margin-left: auto;
-  padding: 7px 14px;
-  font-size: 12px;
-}
-
-.settings-actions {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-top: 10px;
 }
 
 .alert {

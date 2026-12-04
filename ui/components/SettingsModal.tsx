@@ -1,24 +1,16 @@
-import { Download, RefreshCw, X } from 'lucide-react';
-import { HOST_PORT, type UpdateInfo } from '../types';
+import { RefreshCw, X } from 'lucide-react';
+import { HOST_PORT } from '../types';
 
 interface SettingsModalProps {
   inbox?: string;
-  updateInfo: UpdateInfo | null;
-  checkingUpdate: boolean;
-  updating: boolean;
-  onCheckUpdate: () => void;
-  onInstallUpdate: () => void;
+  version: string;
   onRotateCode: () => void;
   onClose: () => void;
 }
 
 export function SettingsModal({
   inbox,
-  updateInfo,
-  checkingUpdate,
-  updating,
-  onCheckUpdate,
-  onInstallUpdate,
+  version,
   onRotateCode,
   onClose,
 }: SettingsModalProps) {
@@ -30,26 +22,7 @@ export function SettingsModal({
         </button>
 
         <h2>Configuración y seguridad</h2>
-        <p className="muted">NexusDesk · versión {updateInfo?.current_version ?? '0.1.2'}</p>
-
-        <h3>Actualizaciones</h3>
-        <p>
-          {updateInfo?.available
-            ? `Hay una actualización disponible: v${updateInfo.latest_version}.`
-            : 'Comprueba manualmente si hay una nueva versión publicada en GitHub.'}
-        </p>
-        <div className="settings-actions">
-          <button disabled={checkingUpdate || updating} onClick={onCheckUpdate}>
-            <RefreshCw size={15} />
-            {checkingUpdate ? 'Comprobando…' : 'Buscar actualizaciones'}
-          </button>
-          {updateInfo?.available && updateInfo.installable && (
-            <button className="primary" disabled={updating} onClick={onInstallUpdate}>
-              <Download size={15} />
-              {updating ? 'Descargando…' : `Actualizar a v${updateInfo.latest_version}`}
-            </button>
-          )}
-        </div>
+        <p className="muted">NexusDesk · versión {version}</p>
 
         <h3>Red</h3>
         <p>
