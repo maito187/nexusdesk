@@ -1,0 +1,10 @@
+.tools/
+node_modules/
+target/
+dist/
+artifacts/
+/NexusDesk.exe
+*.log
+*.db
+*.db-shm
+*.db-wal

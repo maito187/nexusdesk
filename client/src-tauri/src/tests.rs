@@ -1,0 +1,261 @@
+//! Unit and loopback integration tests for host authorization, file integrity, and capture.
+
+use anyhow::Result;
+use rusqlite::Connection;
+use sha2::{Digest, Sha256};
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use tokio::{
+    net::{TcpListener, TcpStream},
+    sync::Mutex as AsyncMutex,
+    time::timeout,
+};
+
+use nexus_core::{Channel, Message, Permissions};
+
+use crate::{
+    files::save_file,
+    host::{handle_request, serve_client},
+    input::InputGuard,
+    state::{new_pairing_code, AppState, InnerState, SharedApp},
+};
+
+struct TempInbox(PathBuf);
+
+impl Drop for TempInbox {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn fixture() -> (SharedApp, TempInbox) {
+    let inbox = std::env::temp_dir().join(format!("nexusdesk-test-{}", new_pairing_code()));
+    std::fs::create_dir_all(&inbox).unwrap();
+
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE TABLE audit(peer TEXT, event TEXT);")
+        .unwrap();
+
+    let app = Arc::new(AppState {
+        inner: Mutex::new(InnerState {
+            id: "123456789".into(),
+            code: new_pairing_code(),
+            listening: true,
+            pending: None,
+            decision: None,
+            active: None,
+            db,
+        }),
+        listener: AsyncMutex::new(None),
+        viewer: AsyncMutex::new(None),
+        inbox: inbox.clone(),
+    });
+
+    (app, TempInbox(inbox))
+}
+
+#[test]
+fn backend_denies_all_ungranted_actions() {
+    let (app, _dir) = fixture();
+    let mut guard = InputGuard::default();
+
+    for message in [
+        Message::Frame,
+        Message::Key { vk: 65, down: true },
+        Message::Pointer {
+            x: 0.5,
+            y: 0.5,
+            button: None,
+            down: false,
+            wheel: 0,
+        },
+        Message::ClipboardGet,
+        Message::ClipboardSet("test".into()),
+        Message::ListFiles,
+        Message::GetFile("a.txt".into()),
+        Message::PutFile {
+            name: "a.txt".into(),
+            bytes: vec![],
+            sha256: String::new(),
+        },
+    ] {
+        assert!(handle_request(message, &Permissions::default(), &app, &mut guard).is_err());
+    }
+}
+
+#[test]
+fn files_enforce_integrity_and_no_overwrite() {
+    let (app, _dir) = fixture();
+    let bytes = b"authorized test";
+    let hash = hex::encode(Sha256::digest(bytes));
+
+    assert!(save_file(&app.inbox, "a.txt", bytes, "bad").is_err());
+    assert!(!app.inbox.join("a.txt").exists());
+
+    save_file(&app.inbox, "a.txt", bytes, &hash).unwrap();
+    assert!(save_file(&app.inbox, "a.txt", bytes, &hash).is_err());
+    assert_eq!(std::fs::read(app.inbox.join("a.txt")).unwrap(), bytes);
+}
+
+#[tokio::test]
+async fn encrypted_host_consent_files_and_disconnect() -> Result<()> {
+    let (app, _dir) = fixture();
+    let code = app.lock_inner()?.code.clone();
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+
+    let host = app.clone();
+    let task = tokio::spawn(async move {
+        let (socket, peer) = listener.accept().await?;
+        serve_client(socket, peer.to_string(), host).await
+    });
+
+    let mut channel = Channel::handshake(
+        TcpStream::connect(addr).await?,
+        &nexus_core::pairing_key(&code)?,
+        true,
+    )
+    .await?;
+    channel
+        .send(&Message::Hello {
+            name: "Integration test".into(),
+        })
+        .await?;
+
+    timeout(Duration::from_secs(5), async {
+        while app.lock_inner().unwrap().pending.is_none() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await?;
+
+    assert!(app.lock_inner()?.active.is_none());
+    assert_ne!(app.lock_inner()?.code, code);
+
+    app.lock_inner()?
+        .decision
+        .take()
+        .unwrap()
+        .send(Some(Permissions {
+            files: true,
+            ..Permissions::default()
+        }))
+        .unwrap();
+
+    assert!(matches!(channel.recv().await?, Message::Accepted(_)));
+
+    channel.send(&Message::Frame).await?;
+    assert!(matches!(channel.recv().await?, Message::Error(_)));
+
+    let bytes = b"loopback encrypted transfer".to_vec();
+    let hash = hex::encode(Sha256::digest(&bytes));
+    channel
+        .send(&Message::PutFile {
+            name: "roundtrip.txt".into(),
+            bytes: bytes.clone(),
+            sha256: hash.clone(),
+        })
+        .await?;
+    assert!(matches!(channel.recv().await?, Message::Ok));
+
+    channel
+        .send(&Message::GetFile("roundtrip.txt".into()))
+        .await?;
+    match channel.recv().await? {
+        Message::File {
+            bytes: received,
+            sha256: received_hash,
+            ..
+        } => {
+            assert_eq!(received, bytes);
+            assert_eq!(received_hash, hash);
+        }
+        _ => panic!("missing file"),
+    }
+
+    channel.send(&Message::Bye).await?;
+    task.await??;
+    assert!(app.lock_inner()?.active.is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn abort_cleans_pending_consent() -> Result<()> {
+    let (app, _dir) = fixture();
+    let code = app.lock_inner()?.code.clone();
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+
+    let host = app.clone();
+    let task = tokio::spawn(async move {
+        let (socket, peer) = listener.accept().await?;
+        serve_client(socket, peer.to_string(), host).await
+    });
+
+    let mut channel = Channel::handshake(
+        TcpStream::connect(addr).await?,
+        &nexus_core::pairing_key(&code)?,
+        true,
+    )
+    .await?;
+    channel
+        .send(&Message::Hello {
+            name: "abort test".into(),
+        })
+        .await?;
+
+    timeout(Duration::from_secs(5), async {
+        while app.lock_inner().unwrap().pending.is_none() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await?;
+
+    task.abort();
+    let _ = task.await;
+
+    assert!(app.lock_inner()?.pending.is_none());
+    assert!(app.lock_inner()?.decision.is_none());
+    assert!(timeout(Duration::from_secs(1), channel.recv())
+        .await?
+        .is_err());
+    Ok(())
+}
+
+#[test]
+#[ignore = "Requires an interactive Windows desktop; captures one real frame into memory"]
+fn native_capture_decodes_as_jpeg() -> Result<()> {
+    let (app, _dir) = fixture();
+    let start = Instant::now();
+    let message = handle_request(
+        Message::Frame,
+        &Permissions {
+            screen: true,
+            ..Permissions::default()
+        },
+        &app,
+        &mut InputGuard::default(),
+    )?;
+
+    match message {
+        Message::Image {
+            jpeg,
+            width,
+            height,
+        } => {
+            let decoded = image::load_from_memory(&jpeg)?;
+            assert_eq!((decoded.width(), decoded.height()), (width, height));
+            assert!(width <= 1600 && height <= 900 && width > 0 && height > 0);
+            println!(
+                "Native capture: {width}x{height}, {} JPEG bytes, {} ms capture+encode",
+                jpeg.len(),
+                start.elapsed().as_millis()
+            );
+        }
+        _ => panic!("missing image"),
+    }
+    Ok(())
+}
