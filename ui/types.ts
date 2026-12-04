@@ -45,6 +45,18 @@ export type SessionStats = {
   height: number;
 };
 
+export type UpdateInfo = {
+  current_version: string;
+  latest_version: string;
+  release_name: string;
+  notes: string;
+  download_url: string | null;
+  asset_name: string | null;
+  asset_size: number | null;
+  release_url: string;
+  available: boolean;
+};
+
 export type DeviceTab = 'Recientes' | 'Favoritos' | 'Todos los dispositivos';
 
 export type RemoteInputMessage =

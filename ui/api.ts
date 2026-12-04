@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { FramePacket, Permissions, RemoteInputMessage, Status } from './types';
+import type { FramePacket, Permissions, RemoteInputMessage, Status, UpdateInfo } from './types';
 
 export const fetchStatus = (): Promise<Status> => invoke<Status>('status');
 
@@ -60,3 +60,8 @@ export const updateDevice = (address: string, patch: DeviceUpdatePatch): Promise
     favorite: patch.favorite ?? null,
     delete: patch.delete ?? false,
   });
+
+export const checkUpdate = (): Promise<UpdateInfo> => invoke<UpdateInfo>('check_update');
+
+export const installUpdate = (downloadUrl: string, assetName: string): Promise<void> =>
+  invoke('install_update', { downloadUrl, assetName });

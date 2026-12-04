@@ -22,6 +22,7 @@ use crate::{
     input::InputGuard,
     network::{parse_lan_id, resolve_lan_id_on_port, serve_lan_discovery_on},
     state::{new_pairing_code, AppState, InnerState, SharedApp},
+    updater::{is_newer_version, parse_semver},
 };
 
 struct TempInbox(PathBuf);
@@ -285,4 +286,14 @@ async fn lan_discovery_resolves_matching_id_over_udp() -> Result<()> {
     server.abort();
     let _ = server.await;
     Ok(())
+}
+
+#[test]
+fn semver_comparison_detects_updates() {
+    assert_eq!(parse_semver("v0.1.0"), Some((0, 1, 0)));
+    assert_eq!(parse_semver("0.2.1-beta"), Some((0, 2, 1)));
+    assert!(is_newer_version("v0.1.1", "0.1.0"));
+    assert!(is_newer_version("0.2.0", "0.1.9"));
+    assert!(!is_newer_version("v0.1.0", "0.1.0"));
+    assert!(!is_newer_version("0.0.9", "0.1.0"));
 }

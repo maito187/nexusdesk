@@ -1,13 +1,27 @@
-import { RefreshCw, X } from 'lucide-react';
-import { HOST_PORT } from '../types';
+import { Download, RefreshCw, X } from 'lucide-react';
+import { HOST_PORT, type UpdateInfo } from '../types';
 
 interface SettingsModalProps {
   inbox?: string;
+  updateInfo: UpdateInfo | null;
+  checkingUpdate: boolean;
+  updating: boolean;
+  onCheckUpdate: () => void;
+  onInstallUpdate: () => void;
   onRotateCode: () => void;
   onClose: () => void;
 }
 
-export function SettingsModal({ inbox, onRotateCode, onClose }: SettingsModalProps) {
+export function SettingsModal({
+  inbox,
+  updateInfo,
+  checkingUpdate,
+  updating,
+  onCheckUpdate,
+  onInstallUpdate,
+  onRotateCode,
+  onClose,
+}: SettingsModalProps) {
   return (
     <div className="modal-backdrop">
       <section className="modal settings-modal">
@@ -16,7 +30,26 @@ export function SettingsModal({ inbox, onRotateCode, onClose }: SettingsModalPro
         </button>
 
         <h2>Configuración y seguridad</h2>
-        <p className="muted">NexusDesk · versión inicial 0.1.0</p>
+        <p className="muted">NexusDesk · versión {updateInfo?.current_version ?? '0.1.0'}</p>
+
+        <h3>Actualizaciones</h3>
+        <p>
+          {updateInfo?.available
+            ? `Hay una actualización disponible: v${updateInfo.latest_version}.`
+            : 'Comprueba manualmente si hay una nueva versión publicada en GitHub.'}
+        </p>
+        <div className="settings-actions">
+          <button disabled={checkingUpdate || updating} onClick={onCheckUpdate}>
+            <RefreshCw size={15} />
+            {checkingUpdate ? 'Comprobando…' : 'Buscar actualizaciones'}
+          </button>
+          {updateInfo?.available && updateInfo.download_url && updateInfo.asset_name && (
+            <button className="primary" disabled={updating} onClick={onInstallUpdate}>
+              <Download size={15} />
+              {updating ? 'Descargando…' : `Actualizar a v${updateInfo.latest_version}`}
+            </button>
+          )}
+        </div>
 
         <h3>Red</h3>
         <p>

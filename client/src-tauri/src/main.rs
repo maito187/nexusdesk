@@ -8,6 +8,7 @@ mod network;
 mod screen;
 mod state;
 mod storage;
+mod updater;
 mod viewer;
 
 #[cfg(test)]
@@ -64,7 +65,9 @@ fn main() {
             commands::transfer,
             commands::list_remote_files,
             commands::clipboard,
-            commands::device_update
+            commands::device_update,
+            commands::check_update,
+            commands::install_update
         ])
         .run(tauri::generate_context!())
         .expect("No se pudo iniciar NexusDesk");

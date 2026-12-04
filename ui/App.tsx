@@ -1,6 +1,8 @@
-import { useCallback, useState } from 'react';
-import { Check, LockKeyhole, ShieldCheck, X } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Check, Download, LockKeyhole, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import {
+  checkUpdate,
+  installUpdate,
   rotateCode,
   stopHost,
   submitConsent,
@@ -15,7 +17,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
 import { useRemoteSession } from './hooks/useRemoteSession';
 import { useStatusPolling } from './hooks/useStatusPolling';
-import { HOST_PORT, type Device } from './types';
+import { HOST_PORT, type Device, type UpdateInfo } from './types';
 
 export function App() {
   const [error, setError] = useState('');
@@ -24,6 +26,9 @@ export function App() {
   const [code, setCode] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [files, setFiles] = useState<string[] | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updating, setUpdating] = useState(false);
 
   const { status, refresh } = useStatusPolling(setError);
 
@@ -34,6 +39,22 @@ export function App() {
     onSessionEnded: clearFiles,
     onConnected: refresh,
   });
+
+  useEffect(() => {
+    let mounted = true;
+    void checkUpdate()
+      .then((info) => {
+        if (mounted) {
+          setUpdateInfo(info);
+        }
+      })
+      .catch(() => {
+        // Silent on startup so offline LAN environments are never disturbed.
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const runAction = useCallback(
     async (action: () => Promise<unknown>) => {
@@ -63,6 +84,36 @@ export function App() {
 
   const handleUpdateDevice = (device: Device, patch: DeviceUpdatePatch) =>
     runAction(() => updateDevice(device.address, patch));
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    setError('');
+    try {
+      const info = await checkUpdate();
+      setUpdateInfo(info);
+      if (info.available) {
+        setNotice(`Nueva actualización disponible: v${info.latest_version}`);
+      } else {
+        setNotice(`Ya tienes la última versión (v${info.current_version}).`);
+      }
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    if (!updateInfo?.download_url || !updateInfo.asset_name) return;
+    setUpdating(true);
+    setError('');
+    try {
+      await installUpdate(updateInfo.download_url, updateInfo.asset_name);
+    } catch (err) {
+      setError(String(err));
+      setUpdating(false);
+    }
+  };
 
   return (
     <div className="app">
@@ -110,6 +161,19 @@ export function App() {
           </div>
         )}
 
+        {updateInfo?.available && updateInfo.download_url && updateInfo.asset_name && (
+          <div className="update-banner">
+            <Download size={16} />
+            <span>
+              Actualización disponible: <b>v{updateInfo.latest_version}</b>
+            </span>
+            <button className="primary" disabled={updating} onClick={() => void handleInstallUpdate()}>
+              <Download size={15} />
+              {updating ? 'Descargando e instalando…' : 'Actualizar ahora'}
+            </button>
+          </div>
+        )}
+
         {status?.active && (
           <div className="active-banner">
             <span className="dot green" />
@@ -146,7 +210,18 @@ export function App() {
           {status?.listening ? `Receptor activo · TCP ${HOST_PORT}` : 'Receptor inactivo'}
         </span>
         <span>Servidor: conexión directa</span>
-        <span className="version">NexusDesk 0.1.0</span>
+        {updateInfo?.available && updateInfo.download_url && updateInfo.asset_name ? (
+          <button className="primary" disabled={updating} onClick={() => void handleInstallUpdate()}>
+            <Download size={14} />
+            {updating ? 'Actualizando…' : `Actualizar a v${updateInfo.latest_version}`}
+          </button>
+        ) : (
+          <button disabled={checkingUpdate} onClick={() => void handleCheckUpdate()}>
+            <RefreshCw size={14} />
+            {checkingUpdate ? 'Comprobando…' : 'Buscar actualizaciones'}
+          </button>
+        )}
+        <span className="version">NexusDesk {updateInfo?.current_version ?? '0.1.0'}</span>
       </footer>
 
       {status?.pending && (
@@ -159,6 +234,11 @@ export function App() {
       {settingsOpen && (
         <SettingsModal
           inbox={status?.inbox}
+          updateInfo={updateInfo}
+          checkingUpdate={checkingUpdate}
+          updating={updating}
+          onCheckUpdate={() => void handleCheckUpdate()}
+          onInstallUpdate={() => void handleInstallUpdate()}
           onRotateCode={() => void runAction(rotateCode)}
           onClose={() => setSettingsOpen(false)}
         />

@@ -13,6 +13,7 @@ use crate::{
     network::local_ipv4_addresses,
     state::{err_string, new_pairing_code, SessionStatus, SharedApp, CLIPBOARD_LIMIT},
     storage::{list_devices, update_device_record},
+    updater::{check_for_update, download_and_launch_installer, UpdateInfo},
     viewer::{connect_to_host, disconnect_viewer, exchange_message},
 };
 
@@ -209,4 +210,20 @@ pub fn device_update(
 ) -> std::result::Result<(), String> {
     let inner = app.lock_inner().map_err(err_string)?;
     update_device_record(&inner.db, &address, name.as_deref(), favorite, delete).map_err(err_string)
+}
+
+#[tauri::command]
+pub async fn check_update() -> std::result::Result<UpdateInfo, String> {
+    check_for_update().await.map_err(err_string)
+}
+
+#[tauri::command]
+pub async fn install_update(
+    app: tauri::AppHandle,
+    download_url: String,
+    asset_name: String,
+) -> std::result::Result<(), String> {
+    download_and_launch_installer(&app, &download_url, &asset_name)
+        .await
+        .map_err(err_string)
 }
