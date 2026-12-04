@@ -1,5 +1,12 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { FramePacket, Permissions, RemoteInputMessage, Status, UpdateInfo } from './types';
+import type {
+  ConnectResult,
+  FramePacket,
+  Permissions,
+  RemoteInputMessage,
+  Status,
+  UpdateInfo,
+} from './types';
 
 export const fetchStatus = (): Promise<Status> => invoke<Status>('status');
 
@@ -10,15 +17,21 @@ export const submitConsent = (permissions: Permissions | null): Promise<void> =>
 
 export const stopHost = (): Promise<void> => invoke('stop_host');
 
-export const connectViewer = (address: string, code: string): Promise<Permissions> =>
-  invoke<Permissions>('connect', { address, code });
+export const connectViewer = (code: string, address?: string): Promise<ConnectResult> =>
+  invoke<ConnectResult>('connect', {
+    address: address?.trim() ? address.trim() : null,
+    code,
+  });
 
 export const disconnectViewer = (): Promise<void> => invoke('disconnect');
 
 const FRAME_HEADER_BYTES = 12;
 
-export const fetchFrame = async (): Promise<FramePacket> => {
+export const fetchFrame = async (): Promise<FramePacket | null> => {
   const buffer = await invoke<ArrayBuffer>('frame');
+  if (buffer.byteLength === 0) {
+    return null;
+  }
   const view = new DataView(buffer);
   const width = view.getUint32(0, true);
   const height = view.getUint32(4, true);

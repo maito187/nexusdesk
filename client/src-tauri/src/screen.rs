@@ -1,23 +1,34 @@
-//! Primary display capture, fast integer scaling, JPEG compression, and background frame feed.
+//! High-speed Win32 GDI primary display capture, frame change detection, and JPEG encoding.
 
-use anyhow::{Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use image::{codecs::jpeg::JpegEncoder, ColorType};
-use screenshots::Screen;
 use std::{
+    ffi::c_void,
+    ptr,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         Arc,
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use tokio::sync::{watch, Notify};
+use tokio::sync::watch;
+use windows_sys::Win32::{
+    Foundation::HWND,
+    Graphics::Gdi::{
+        BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GdiFlush, GetDC,
+        ReleaseDC, SelectObject, SetBrushOrgEx, SetStretchBltMode, StretchBlt, BITMAPINFO,
+        BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HALFTONE, HBITMAP, HDC, HGDIOBJ, RGBQUAD,
+        SRCCOPY,
+    },
+    UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN},
+};
 
-const MAX_FRAME_WIDTH: u32 = 1280;
-const MAX_FRAME_HEIGHT: u32 = 720;
-const JPEG_QUALITY: u8 = 62;
-const TARGET_CAPTURE_INTERVAL: Duration = Duration::from_millis(28);
-const IDLE_PAUSE_AFTER: u64 = 800;
-const DISPLAY_REFRESH_INTERVAL: Duration = Duration::from_secs(2);
+const MAX_FRAME_WIDTH: u32 = 1920;
+const MAX_FRAME_HEIGHT: u32 = 1080;
+const SHARP_JPEG_QUALITY: u8 = 80;
+const TARGET_CAPTURE_INTERVAL: Duration = Duration::from_millis(16);
+const UNCHANGED_WAIT_TIMEOUT: Duration = Duration::from_millis(24);
+const IDLE_PAUSE_AFTER_MS: u64 = 800;
 
 #[derive(Clone)]
 pub struct EncodedFrame {
@@ -25,6 +36,11 @@ pub struct EncodedFrame {
     pub jpeg: Vec<u8>,
     pub width: u32,
     pub height: u32,
+}
+
+pub enum FrameUpdate {
+    Image(Arc<EncodedFrame>),
+    Unchanged,
 }
 
 fn now_millis() -> u64 {
@@ -46,163 +62,288 @@ fn scaled_dimensions(src_w: u32, src_h: u32) -> (u32, u32) {
     (dst_w, dst_h)
 }
 
-/// Converts RGBA pixels into a tightly packed RGB buffer, downscaling with integer index mapping when needed.
-fn rgba_to_scaled_rgb(rgba: &[u8], src_w: u32, src_h: u32, rgb_buf: &mut Vec<u8>) -> (u32, u32) {
-    let (dst_w, dst_h) = scaled_dimensions(src_w, src_h);
+/// Converts tightly packed top-down BGRA pixels into RGB bytes without reallocating `rgb_buf`.
+pub fn bgra_to_rgb(bgra: &[u8], rgb_buf: &mut Vec<u8>) {
     rgb_buf.clear();
-    rgb_buf.reserve((dst_w * dst_h * 3) as usize);
-
-    if dst_w == src_w && dst_h == src_h {
-        let (chunks, _) = rgba.as_chunks::<4>();
-        for px in chunks {
-            rgb_buf.extend_from_slice(&px[..3]);
-        }
-        return (dst_w, dst_h);
+    rgb_buf.reserve((bgra.len() / 4) * 3);
+    let (chunks, _) = bgra.as_chunks::<4>();
+    for px in chunks {
+        rgb_buf.extend_from_slice(&[px[2], px[1], px[0]]);
     }
-
-    let x_map: Vec<usize> = (0..dst_w)
-        .map(|dx| ((dx as u64 * src_w as u64) / dst_w as u64) as usize * 4)
-        .collect();
-    let src_stride = src_w as usize * 4;
-
-    for dy in 0..dst_h {
-        let sy = ((dy as u64 * src_h as u64) / dst_h as u64) as usize;
-        let row = &rgba[sy * src_stride..(sy + 1) * src_stride];
-        for &sx_off in &x_map {
-            rgb_buf.extend_from_slice(&row[sx_off..sx_off + 3]);
-        }
-    }
-
-    (dst_w, dst_h)
 }
 
-/// Captures the primary monitor, scales it to fit 1280x720, and encodes it as JPEG.
-pub fn capture_primary_screen() -> Result<(Vec<u8>, u32, u32)> {
-    let screen = Screen::all()?
-        .into_iter()
-        .find(|s| s.display_info.is_primary)
-        .context("No hay monitor principal")?;
+/// Reusable Win32 GDI DIB-section capturer avoiding per-frame DC/bitmap/row allocations.
+struct FastCapturer {
+    screen_dc: HDC,
+    mem_dc: HDC,
+    bitmap: HBITMAP,
+    old_obj: HGDIOBJ,
+    bits: *const u8,
+    src_w: u32,
+    src_h: u32,
+    dst_w: u32,
+    dst_h: u32,
+}
 
-    let capture = screen.capture()?;
-    let (src_w, src_h) = capture.dimensions();
-    let raw = capture.into_raw();
+// `FastCapturer` stays pinned inside its capture thread/blocking call and owns its GDI handles exclusively.
+unsafe impl Send for FastCapturer {}
 
-    let mut rgb_buf = Vec::new();
-    let (dst_w, dst_h) = rgba_to_scaled_rgb(&raw, src_w, src_h, &mut rgb_buf);
+impl FastCapturer {
+    fn new() -> Result<Self> {
+        let src_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+        let src_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+        ensure!(src_w > 0 && src_h > 0, "No hay monitor principal");
 
-    let mut jpeg = Vec::with_capacity(64 * 1024);
-    JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY).encode(
-        &rgb_buf,
-        dst_w,
-        dst_h,
+        let (src_w, src_h) = (src_w as u32, src_h as u32);
+        let (dst_w, dst_h) = scaled_dimensions(src_w, src_h);
+
+        let screen_dc = unsafe { GetDC(ptr::null_mut() as HWND) };
+        ensure!(!screen_dc.is_null(), "No se pudo abrir DC de pantalla");
+
+        let mem_dc = unsafe { CreateCompatibleDC(screen_dc) };
+        if mem_dc.is_null() {
+            unsafe { ReleaseDC(ptr::null_mut(), screen_dc) };
+            bail!("No se pudo crear DC compatible");
+        }
+
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: dst_w as i32,
+                biHeight: -(dst_h as i32), // Top-down DIB avoids vertical row flipping
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                biSizeImage: 0,
+                biXPelsPerMeter: 0,
+                biYPelsPerMeter: 0,
+                biClrUsed: 0,
+                biClrImportant: 0,
+            },
+            bmiColors: [RGBQUAD {
+                rgbBlue: 0,
+                rgbGreen: 0,
+                rgbRed: 0,
+                rgbReserved: 0,
+            }; 1],
+        };
+
+        let mut bits_ptr: *mut c_void = ptr::null_mut();
+        let bitmap = unsafe {
+            CreateDIBSection(
+                mem_dc,
+                &bmi,
+                DIB_RGB_COLORS,
+                &mut bits_ptr,
+                ptr::null_mut(),
+                0,
+            )
+        };
+        if bitmap.is_null() || bits_ptr.is_null() {
+            if !bitmap.is_null() {
+                unsafe { DeleteObject(bitmap as HGDIOBJ) };
+            }
+            unsafe {
+                DeleteDC(mem_dc);
+                ReleaseDC(ptr::null_mut(), screen_dc);
+            }
+            bail!("No se pudo asignar DIB de captura");
+        }
+
+        let old_obj = unsafe { SelectObject(mem_dc, bitmap as HGDIOBJ) };
+        if dst_w != src_w || dst_h != src_h {
+            unsafe {
+                SetStretchBltMode(mem_dc, HALFTONE);
+                SetBrushOrgEx(mem_dc, 0, 0, ptr::null_mut());
+            }
+        }
+
+        Ok(Self {
+            screen_dc,
+            mem_dc,
+            bitmap,
+            old_obj,
+            bits: bits_ptr as *const u8,
+            src_w,
+            src_h,
+            dst_w,
+            dst_h,
+        })
+    }
+
+    fn matches_current_desktop(&self) -> bool {
+        let cur_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+        let cur_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+        cur_w > 0 && cur_h > 0 && cur_w as u32 == self.src_w && cur_h as u32 == self.src_h
+    }
+
+    fn capture_bgra(&self) -> Result<&[u8]> {
+        let ok = if self.dst_w == self.src_w && self.dst_h == self.src_h {
+            unsafe {
+                BitBlt(
+                    self.mem_dc,
+                    0,
+                    0,
+                    self.dst_w as i32,
+                    self.dst_h as i32,
+                    self.screen_dc,
+                    0,
+                    0,
+                    SRCCOPY,
+                )
+            }
+        } else {
+            unsafe {
+                StretchBlt(
+                    self.mem_dc,
+                    0,
+                    0,
+                    self.dst_w as i32,
+                    self.dst_h as i32,
+                    self.screen_dc,
+                    0,
+                    0,
+                    self.src_w as i32,
+                    self.src_h as i32,
+                    SRCCOPY,
+                )
+            }
+        };
+        ensure!(ok != 0, "Error capturando la pantalla (GDI)");
+        unsafe { GdiFlush() };
+        let byte_len = (self.dst_w * self.dst_h * 4) as usize;
+        Ok(unsafe { std::slice::from_raw_parts(self.bits, byte_len) })
+    }
+}
+
+impl Drop for FastCapturer {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.old_obj.is_null() {
+                SelectObject(self.mem_dc, self.old_obj);
+            }
+            if !self.bitmap.is_null() {
+                DeleteObject(self.bitmap as HGDIOBJ);
+            }
+            if !self.mem_dc.is_null() {
+                DeleteDC(self.mem_dc);
+            }
+            if !self.screen_dc.is_null() {
+                ReleaseDC(ptr::null_mut(), self.screen_dc);
+            }
+        }
+    }
+}
+
+fn encode_bgra_jpeg(
+    bgra: &[u8],
+    width: u32,
+    height: u32,
+    quality: u8,
+    rgb_buf: &mut Vec<u8>,
+) -> Result<Vec<u8>> {
+    bgra_to_rgb(bgra, rgb_buf);
+    let mut jpeg = Vec::with_capacity(96 * 1024);
+    JpegEncoder::new_with_quality(&mut jpeg, quality).encode(
+        rgb_buf,
+        width,
+        height,
         ColorType::Rgb8,
     )?;
-
-    Ok((jpeg, dst_w, dst_h))
+    Ok(jpeg)
 }
 
-/// Asynchronous background screen capture producer so TCP/Noise input is never stalled by encoding.
+/// Captures one crisp primary monitor frame and encodes it as JPEG.
+pub fn capture_primary_screen() -> Result<(Vec<u8>, u32, u32)> {
+    let capturer = FastCapturer::new()?;
+    let bgra = capturer.capture_bgra()?;
+    let mut rgb_buf = Vec::new();
+    let jpeg = encode_bgra_jpeg(
+        bgra,
+        capturer.dst_w,
+        capturer.dst_h,
+        SHARP_JPEG_QUALITY,
+        &mut rgb_buf,
+    )?;
+    Ok((jpeg, capturer.dst_w, capturer.dst_h))
+}
+
+/// Asynchronous background capture producer with unchanged-frame skipping and up to ~60 FPS pacing.
 pub struct ScreenFeed {
     stop: Arc<AtomicBool>,
     last_request_ms: Arc<AtomicU64>,
-    wake: Arc<Notify>,
     rx: watch::Receiver<Option<Arc<EncodedFrame>>>,
     last_sent_seq: u64,
 }
 
 impl ScreenFeed {
-    /// Starts a dedicated background capture loop for an authorized screen session.
+    /// Starts the dedicated background screen capture loop for an authorized screen session.
     pub fn start() -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let last_request_ms = Arc::new(AtomicU64::new(now_millis()));
-        let wake = Arc::new(Notify::new());
         let (tx, rx) = watch::channel::<Option<Arc<EncodedFrame>>>(None);
 
         let stop_bg = stop.clone();
         let last_req_bg = last_request_ms.clone();
-        let wake_bg = wake.clone();
 
-        tokio::spawn(async move {
+        std::thread::spawn(move || {
             let mut seq = 0u64;
-            let mut rgb_buf = Vec::with_capacity(1280 * 720 * 3);
-            let mut cached_screen: Option<(Screen, Instant)> = None;
+            let mut capturer: Option<FastCapturer> = None;
+            let mut prev_bgra: Vec<u8> = Vec::new();
+            let mut rgb_buf: Vec<u8> = Vec::with_capacity(1920 * 1080 * 3);
 
             while !stop_bg.load(Ordering::Relaxed) {
                 if now_millis().saturating_sub(last_req_bg.load(Ordering::Relaxed))
-                    > IDLE_PAUSE_AFTER
+                    > IDLE_PAUSE_AFTER_MS
                 {
-                    tokio::select! {
-                        _ = wake_bg.notified() => {}
-                        _ = tokio::time::sleep(Duration::from_millis(250)) => {}
-                    }
+                    std::thread::sleep(Duration::from_millis(60));
                     continue;
                 }
 
                 let tick = Instant::now();
-                let (result, next_rgb, next_screen) = tokio::task::spawn_blocking(move || {
-                    let screen = match cached_screen {
-                        Some((s, at)) if at.elapsed() < DISPLAY_REFRESH_INTERVAL => Some(s),
-                        _ => Screen::all()
-                            .ok()
-                            .and_then(|all| all.into_iter().find(|s| s.display_info.is_primary)),
-                    };
+                let need_recreate = capturer
+                    .as_ref()
+                    .map(|c| !c.matches_current_desktop())
+                    .unwrap_or(true);
+                if need_recreate {
+                    capturer = FastCapturer::new().ok();
+                    prev_bgra.clear();
+                }
 
-                    let res = (|| -> Result<(Vec<u8>, u32, u32)> {
-                        let primary = screen.context("No hay monitor principal")?;
-                        let capture = primary.capture()?;
-                        let (src_w, src_h) = capture.dimensions();
-                        let raw = capture.into_raw();
-                        let (dst_w, dst_h) = rgba_to_scaled_rgb(&raw, src_w, src_h, &mut rgb_buf);
-                        let mut jpeg = Vec::with_capacity(64 * 1024);
-                        JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY).encode(
-                            &rgb_buf,
-                            dst_w,
-                            dst_h,
-                            ColorType::Rgb8,
-                        )?;
-                        Ok((jpeg, dst_w, dst_h))
-                    })();
+                if let Some(ref cap) = capturer {
+                    match cap.capture_bgra() {
+                        Ok(bgra) => {
+                            if prev_bgra.len() != bgra.len() || prev_bgra.as_slice() != bgra {
+                                prev_bgra.resize(bgra.len(), 0);
+                                prev_bgra.copy_from_slice(bgra);
 
-                    let next_cache = if res.is_ok() {
-                        screen.map(|s| match cached_screen {
-                            Some((prev, at))
-                                if prev.display_info.id == s.display_info.id
-                                    && at.elapsed() < DISPLAY_REFRESH_INTERVAL =>
-                            {
-                                (prev, at)
+                                if let Ok(jpeg) = encode_bgra_jpeg(
+                                    bgra,
+                                    cap.dst_w,
+                                    cap.dst_h,
+                                    SHARP_JPEG_QUALITY,
+                                    &mut rgb_buf,
+                                ) {
+                                    seq += 1;
+                                    let _ = tx.send(Some(Arc::new(EncodedFrame {
+                                        seq,
+                                        jpeg,
+                                        width: cap.dst_w,
+                                        height: cap.dst_h,
+                                    })));
+                                }
                             }
-                            _ => (s, Instant::now()),
-                        })
-                    } else {
-                        None
-                    };
-                    (res, rgb_buf, next_cache)
-                })
-                .await
-                .unwrap_or_else(|e| {
-                    (
-                        Err(anyhow::anyhow!("Error de captura: {e}")),
-                        Vec::new(),
-                        None,
-                    )
-                });
-
-                rgb_buf = next_rgb;
-                cached_screen = next_screen;
-
-                if let Ok((jpeg, width, height)) = result {
-                    seq += 1;
-                    let _ = tx.send(Some(Arc::new(EncodedFrame {
-                        seq,
-                        jpeg,
-                        width,
-                        height,
-                    })));
+                        }
+                        Err(_) => {
+                            capturer = None;
+                            prev_bgra.clear();
+                        }
+                    }
                 }
 
                 let elapsed = tick.elapsed();
                 if elapsed < TARGET_CAPTURE_INTERVAL {
-                    tokio::time::sleep(TARGET_CAPTURE_INTERVAL - elapsed).await;
+                    std::thread::sleep(TARGET_CAPTURE_INTERVAL - elapsed);
                 }
             }
         });
@@ -210,25 +351,29 @@ impl ScreenFeed {
         Self {
             stop,
             last_request_ms,
-            wake,
             rx,
             last_sent_seq: 0,
         }
     }
 
-    /// Returns the newest captured frame, waiting briefly only if no newer frame exists yet.
-    pub async fn next_frame(&mut self) -> Result<Arc<EncodedFrame>> {
+    /// Returns a fresh frame immediately if available, or `Unchanged` after a short wait when idle.
+    pub async fn next_frame(&mut self) -> Result<FrameUpdate> {
         self.last_request_ms.store(now_millis(), Ordering::Relaxed);
-        self.wake.notify_one();
 
         if let Some(frame) = self.rx.borrow().clone() {
             if frame.seq > self.last_sent_seq {
                 self.last_sent_seq = frame.seq;
-                return Ok(frame);
+                return Ok(FrameUpdate::Image(frame));
             }
         }
 
-        let wait_result = tokio::time::timeout(Duration::from_millis(500), async {
+        let wait_timeout = if self.last_sent_seq == 0 {
+            Duration::from_millis(400)
+        } else {
+            UNCHANGED_WAIT_TIMEOUT
+        };
+
+        let wait_result = tokio::time::timeout(wait_timeout, async {
             loop {
                 self.rx.changed().await?;
                 if let Some(frame) = self.rx.borrow().clone() {
@@ -242,27 +387,28 @@ impl ScreenFeed {
 
         if let Ok(Ok(frame)) = wait_result {
             self.last_sent_seq = frame.seq;
-            return Ok(frame);
+            return Ok(FrameUpdate::Image(frame));
         }
 
-        if let Some(frame) = self.rx.borrow().clone() {
-            return Ok(frame);
+        if self.last_sent_seq > 0 {
+            return Ok(FrameUpdate::Unchanged);
         }
 
-        let (jpeg, width, height) = tokio::task::spawn_blocking(capture_primary_screen).await??;
+        let (jpeg, width, height) = tokio::task::spawn_blocking(capture_primary_screen)
+            .await
+            .context("Error al capturar pantalla")??;
         self.last_sent_seq += 1;
-        Ok(Arc::new(EncodedFrame {
+        Ok(FrameUpdate::Image(Arc::new(EncodedFrame {
             seq: self.last_sent_seq,
             jpeg,
             width,
             height,
-        }))
+        })))
     }
 }
 
 impl Drop for ScreenFeed {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        self.wake.notify_one();
     }
 }

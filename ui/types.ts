@@ -45,6 +45,11 @@ export type SessionStats = {
   height: number;
 };
 
+export type ConnectResult = {
+  permissions: Permissions;
+  address: string;
+};
+
 export type UpdateInfo = {
   current_version: string;
   latest_version: string;
@@ -91,4 +96,12 @@ export const PERMISSION_LABELS: Record<keyof Permissions, string> = {
   mouse: 'Controlar mi ratón',
   files: 'Intercambiar archivos en Received',
   clipboard: 'Leer y escribir mi portapapeles',
+};
+
+export const SHORT_PERMISSION_LABELS: Record<keyof Permissions, string> = {
+  screen: 'Pantalla',
+  keyboard: 'Teclado',
+  mouse: 'Ratón',
+  files: 'Archivos',
+  clipboard: 'Portapapeles',
 };

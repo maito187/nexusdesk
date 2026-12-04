@@ -20,7 +20,11 @@ use crate::{
     files::save_file,
     host::{handle_request, serve_client},
     input::InputGuard,
-    network::{parse_lan_id, resolve_lan_id_on_port, serve_lan_discovery_on},
+    network::{
+        code_lookup_tag, parse_lan_id, resolve_by_code_on_port, resolve_lan_id_on_port,
+        serve_lan_discovery_on,
+    },
+    screen::bgra_to_rgb,
     state::{new_pairing_code, AppState, InnerState, SharedApp},
     updater::{is_newer_version, parse_semver},
 };
@@ -250,7 +254,7 @@ fn native_capture_decodes_as_jpeg() -> Result<()> {
         } => {
             let decoded = image::load_from_memory(&jpeg)?;
             assert_eq!((decoded.width(), decoded.height()), (width, height));
-            assert!(width <= 1600 && height <= 900 && width > 0 && height > 0);
+            assert!(width <= 1920 && height <= 1080 && width > 0 && height > 0);
             println!(
                 "Native capture: {width}x{height}, {} JPEG bytes, {} ms capture+encode",
                 jpeg.len(),
@@ -275,7 +279,12 @@ fn parses_nine_digit_lan_ids() {
 async fn lan_discovery_resolves_matching_id_over_udp() -> Result<()> {
     let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await?;
     let port = socket.local_addr()?.port();
-    let server = tokio::spawn(serve_lan_discovery_on(socket, "987654321".into()));
+    let code = "0123456789abcdef0123456789abcdef".to_string();
+    let server = tokio::spawn(serve_lan_discovery_on(
+        socket,
+        "987654321".into(),
+        move || Some(code.clone()),
+    ));
 
     let resolved = resolve_lan_id_on_port("987654321", port).await?;
     assert_eq!(
@@ -283,9 +292,29 @@ async fn lan_discovery_resolves_matching_id_over_udp() -> Result<()> {
         std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
     );
 
+    let resolved_by_code =
+        resolve_by_code_on_port("0123-4567-89ab-cdef-0123-4567-89ab-cdef", port).await?;
+    assert_eq!(
+        resolved_by_code,
+        std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
+    );
+
+    assert_ne!(
+        code_lookup_tag("0123456789abcdef0123456789abcdef")?,
+        "0123456789abcdef"
+    );
+
     server.abort();
     let _ = server.await;
     Ok(())
+}
+
+#[test]
+fn bgra_to_rgb_swaps_channels_cleanly() {
+    let bgra = [10u8, 20, 30, 255, 40, 50, 60, 255];
+    let mut rgb = Vec::new();
+    bgra_to_rgb(&bgra, &mut rgb);
+    assert_eq!(rgb, vec![30, 20, 10, 60, 50, 40]);
 }
 
 #[test]

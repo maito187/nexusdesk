@@ -1,6 +1,7 @@
-//! Local LAN IPv4 detection and UDP local-network ID discovery.
+//! Local LAN IPv4 detection and privacy-preserving UDP discovery by ID or pairing code tag.
 
 use anyhow::{bail, Context, Result};
+use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
     net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket as StdUdpSocket},
@@ -8,10 +9,14 @@ use std::{
 };
 use tokio::{net::UdpSocket, task::JoinHandle, time::timeout};
 
-/// UDP port used only for resolving 9-digit local IDs on the same LAN broadcast domain.
+use crate::state::SharedApp;
+
+/// UDP port used only for resolving local IDs or hashed pairing code tags on the same LAN.
 pub const DISCOVERY_PORT: u16 = 47991;
 const LOOKUP_PREFIX: &str = "NEXUSDESK_LOOKUP:";
 const FOUND_PREFIX: &str = "NEXUSDESK_FOUND:";
+const CODE_LOOKUP_PREFIX: &str = "NEXUSDESK_CODE:";
+const CODE_FOUND_PREFIX: &str = "NEXUSDESK_FOUND_CODE:";
 const DISCOVERY_TIMEOUT: Duration = Duration::from_millis(1500);
 
 fn is_usable_ipv4(ip: Ipv4Addr) -> bool {
@@ -75,38 +80,65 @@ pub fn parse_lan_id(raw: &str) -> Option<String> {
     }
 }
 
-/// Runs the UDP responder loop for 9-digit LAN ID lookups on a bound socket.
-pub async fn serve_lan_discovery_on(socket: UdpSocket, device_id: String) {
-    let expected = format!("{LOOKUP_PREFIX}{device_id}");
-    let reply = format!("{FOUND_PREFIX}{device_id}");
+/// Derives a short one-way LAN lookup tag from a pairing code without exposing the raw code on UDP broadcast.
+pub fn code_lookup_tag(code: &str) -> Result<String> {
+    let key = nexus_core::pairing_key(code)?;
+    let mut hasher = Sha256::new();
+    hasher.update(b"nexusdesk-lan-find:");
+    hasher.update(key);
+    let digest = hasher.finalize();
+    Ok(hex::encode(&digest[..8]))
+}
+
+/// Runs the UDP responder loop for 9-digit LAN IDs and hashed pairing-code lookups.
+pub async fn serve_lan_discovery_on<F>(socket: UdpSocket, device_id: String, current_code: F)
+where
+    F: Fn() -> Option<String>,
+{
+    let expected_id = format!("{LOOKUP_PREFIX}{device_id}");
+    let reply_id = format!("{FOUND_PREFIX}{device_id}");
     let mut buf = [0u8; 128];
 
     while let Ok((len, peer)) = socket.recv_from(&mut buf).await {
-        if let Ok(text) = std::str::from_utf8(&buf[..len]) {
-            if text.trim() == expected {
-                let _ = socket.send_to(reply.as_bytes(), peer).await;
+        let Ok(text) = std::str::from_utf8(&buf[..len]) else {
+            continue;
+        };
+        let msg = text.trim();
+        if msg == expected_id {
+            let _ = socket.send_to(reply_id.as_bytes(), peer).await;
+            continue;
+        }
+        if let Some(tag) = msg.strip_prefix(CODE_LOOKUP_PREFIX) {
+            if let Some(code) = current_code() {
+                if code_lookup_tag(&code).ok().as_deref() == Some(tag) {
+                    let reply = format!("{CODE_FOUND_PREFIX}{tag}");
+                    let _ = socket.send_to(reply.as_bytes(), peer).await;
+                }
             }
         }
     }
 }
 
-/// Starts the LAN ID responder on `0.0.0.0:DISCOVERY_PORT` (non-fatal if the UDP port is busy).
-pub fn spawn_lan_discovery(device_id: String) -> JoinHandle<()> {
+/// Starts the LAN responder on `0.0.0.0:DISCOVERY_PORT` (non-fatal if the UDP port is busy).
+pub fn spawn_lan_discovery(app: SharedApp, device_id: String) -> JoinHandle<()> {
     tokio::spawn(async move {
         let Ok(socket) = UdpSocket::bind(("0.0.0.0", DISCOVERY_PORT)).await else {
             return;
         };
-        serve_lan_discovery_on(socket, device_id).await;
+        serve_lan_discovery_on(socket, device_id, move || {
+            app.inner.lock().ok().map(|inner| inner.code.clone())
+        })
+        .await;
     })
 }
 
-/// Broadcasts a 9-digit ID lookup to the local network and returns the responding host's IP.
-pub async fn resolve_lan_id_on_port(id: &str, discovery_port: u16) -> Result<IpAddr> {
+async fn broadcast_and_wait(
+    query: &str,
+    expected_reply: &str,
+    discovery_port: u16,
+) -> Result<IpAddr> {
     let socket = UdpSocket::bind("0.0.0.0:0").await?;
     socket.set_broadcast(true)?;
-
-    let query = format!("{LOOKUP_PREFIX}{id}");
-    let expected_reply = format!("{FOUND_PREFIX}{id}");
 
     let mut targets: Vec<SocketAddr> = vec![
         SocketAddr::from((Ipv4Addr::BROADCAST, discovery_port)),
@@ -138,23 +170,37 @@ pub async fn resolve_lan_id_on_port(id: &str, discovery_port: u16) -> Result<IpA
         }
     })
     .await
-    .context("No se encontró ningún equipo activo con ese ID en tu red local. Asegúrate de que NexusDesk esté abierto en el otro equipo o usa su IP LAN (ej. 192.168.x.x).")??;
+    .context("No se encontró ningún equipo activo en tu red local. Verifica el código, que NexusDesk esté abierto en el otro equipo, o introduce su IP manual.")??;
 
     Ok(matched)
 }
 
-/// Resolves either a literal IPv4/IPv6 address or a 9-digit LAN ID on the local network.
-pub async fn resolve_target_ip(address: &str) -> Result<IpAddr> {
-    let trimmed = address.trim();
-    if let Ok(ip) = trimmed.parse::<IpAddr>() {
-        return Ok(ip);
+/// Broadcasts a 9-digit ID lookup to the local network and returns the responding host's IP.
+pub async fn resolve_lan_id_on_port(id: &str, discovery_port: u16) -> Result<IpAddr> {
+    let query = format!("{LOOKUP_PREFIX}{id}");
+    let expected_reply = format!("{FOUND_PREFIX}{id}");
+    broadcast_and_wait(&query, &expected_reply, discovery_port).await
+}
+
+/// Broadcasts a one-way code hash tag to find the LAN host matching `code`.
+pub async fn resolve_by_code_on_port(code: &str, discovery_port: u16) -> Result<IpAddr> {
+    let tag = code_lookup_tag(code)?;
+    let query = format!("{CODE_LOOKUP_PREFIX}{tag}");
+    let expected_reply = format!("{CODE_FOUND_PREFIX}{tag}");
+    broadcast_and_wait(&query, &expected_reply, discovery_port).await
+}
+
+/// Resolves the destination host from an optional IP/LAN-ID or directly from the pairing code on LAN.
+pub async fn resolve_target(address: Option<&str>, code: &str) -> Result<IpAddr> {
+    if let Some(raw) = address.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Ok(ip) = raw.parse::<IpAddr>() {
+            return Ok(ip);
+        }
+        if let Some(id) = parse_lan_id(raw) {
+            return resolve_lan_id_on_port(&id, DISCOVERY_PORT).await;
+        }
+        bail!("Introduce una IP LAN / Tailscale válida o el ID de 9 dígitos del receptor");
     }
 
-    if let Some(id) = parse_lan_id(trimmed) {
-        return resolve_lan_id_on_port(&id, DISCOVERY_PORT).await;
-    }
-
-    bail!(
-        "Introduce una IP LAN / Tailscale válida o el ID de 9 dígitos del receptor en tu red local"
-    )
+    resolve_by_code_on_port(code, DISCOVERY_PORT).await
 }

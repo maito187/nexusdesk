@@ -30,7 +30,7 @@ export function SettingsModal({
         </button>
 
         <h2>Configuración y seguridad</h2>
-        <p className="muted">NexusDesk · versión {updateInfo?.current_version ?? '0.1.0'}</p>
+        <p className="muted">NexusDesk · versión {updateInfo?.current_version ?? '0.1.1'}</p>
 
         <h3>Actualizaciones</h3>
         <p>
@@ -77,8 +77,8 @@ export function SettingsModal({
 
         <h3>Pantalla</h3>
         <p>
-          Monitor principal, captura JPEG optimizada por CPU, hasta 1280 × 720 con canal binario y
-          renderizado directo en canvas. La frecuencia real se muestra durante la sesión.
+          Monitor principal, captura rápida Win32 GDI sin cambios redundantes, hasta 1920 × 1080
+          con canal binario y renderizado directo en canvas.
         </p>
         <p className="tiny">Apache-2.0 · Código fuente y estado detallado en README.md</p>
       </section>

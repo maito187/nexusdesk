@@ -1,24 +1,20 @@
 //! Windows input injection (`SendInput` / `SetCursorPos`) with RAII key and button release.
 
-use anyhow::{anyhow, bail, ensure, Result};
-use screenshots::{display_info::DisplayInfo, Screen};
-use std::{
-    collections::HashSet,
-    time::{Duration, Instant},
-};
+use anyhow::{bail, ensure, Result};
+use std::collections::HashSet;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
-use windows_sys::Win32::UI::WindowsAndMessaging::SetCursorPos;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetSystemMetrics, SetCursorPos, SM_CXSCREEN, SM_CYSCREEN,
+};
 
 const MAX_WHEEL_DELTA: i32 = 1200;
 const BUTTON_WHEEL: u8 = 3;
-const DISPLAY_CACHE_TTL: Duration = Duration::from_secs(2);
 
 /// Tracks pressed virtual keys and mouse buttons so they are released if the session drops.
 #[derive(Default)]
 pub struct InputGuard {
     keys: HashSet<u16>,
     buttons: HashSet<u8>,
-    cached_display: Option<(DisplayInfo, Instant)>,
 }
 
 fn is_allowed_vk(vk: u16) -> bool {
@@ -84,20 +80,6 @@ impl InputGuard {
         Ok(())
     }
 
-    fn primary_display(&mut self) -> Result<DisplayInfo> {
-        if let Some((display, at)) = self.cached_display {
-            if at.elapsed() < DISPLAY_CACHE_TTL {
-                return Ok(display);
-            }
-        }
-        let screen = Screen::all()?
-            .into_iter()
-            .find(|s| s.display_info.is_primary)
-            .ok_or_else(|| anyhow!("Sin monitor principal"))?;
-        self.cached_display = Some((screen.display_info, Instant::now()));
-        Ok(screen.display_info)
-    }
-
     /// Moves the cursor using normalized `[0.0, 1.0]` coordinates and dispatches optional clicks/wheel events.
     pub fn pointer(
         &mut self,
@@ -111,12 +93,15 @@ impl InputGuard {
             x.is_finite() && y.is_finite() && (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y),
             "Coordenadas inválidas"
         );
-        let display = self.primary_display()?;
+        let width = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+        let height = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+        ensure!(width > 0 && height > 0, "Sin monitor principal");
+
         ensure!(
             unsafe {
                 SetCursorPos(
-                    display.x + (x * (display.width - 1) as f64) as i32,
-                    display.y + (y * (display.height - 1) as f64) as i32,
+                    (x * (width - 1) as f64) as i32,
+                    (y * (height - 1) as f64) as i32,
                 )
             } != 0,
             "No se pudo mover el cursor"

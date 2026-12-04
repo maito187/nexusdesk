@@ -56,6 +56,12 @@ pub struct HostTasks {
     pub discovery: JoinHandle<()>,
 }
 
+#[derive(Serialize)]
+pub struct ConnectResult {
+    pub permissions: Permissions,
+    pub address: String,
+}
+
 pub struct InnerState {
     pub id: String,
     pub code: String,

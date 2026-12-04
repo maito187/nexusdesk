@@ -4,7 +4,7 @@
   <p><strong>Escritorio remoto cifrado para redes locales (LAN / Tailscale) en Windows</strong></p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-0.1.0%20LAN-0078ff?style=flat-square" alt="Versión 0.1.0 LAN" />
+    <img src="https://img.shields.io/badge/version-0.1.1%20LAN-0078ff?style=flat-square" alt="Versión 0.1.1 LAN" />
     <img src="https://img.shields.io/badge/Rust-Tauri%202-f74c00?style=flat-square&logo=rust&logoColor=white" alt="Rust + Tauri 2" />
     <img src="https://img.shields.io/badge/React-TypeScript-3178c6?style=flat-square&logo=react&logoColor=white" alt="React + TypeScript" />
     <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078d4?style=flat-square" alt="Windows x64" />
@@ -23,7 +23,7 @@
 |---|---|
 | **Transporte cifrado** | Handshake autenticado con **Noise (`NNpsk0_25519_ChaChaPoly_BLAKE2s`)** sobre TCP (`47990`), con código efímero de un solo uso (128 bits). |
 | **Control por consentimiento** | Cada sesión entrante exige aprobación manual en el equipo receptor con permisos granulares: pantalla, teclado, ratón, archivos y portapapeles. |
-| **Captura de pantalla** | Captura del monitor principal en segundo plano escalada hasta `1280 × 720`, codificada en JPEG por CPU, enviada en binario y renderizada en `<canvas>` hasta ~30 FPS. |
+| **Captura de pantalla** | Captura rápida Win32 GDI en segundo plano sin fotogramas repetidos, hasta `1920 × 1080`, JPEG nítido por canal binario y `<canvas>` hasta ~60 FPS. |
 | **Entrada remota segura** | Inyección mediante `SendInput` / `SetCursorPos` en Windows con liberación automática (`Drop`) de teclas y botones al desconectar o pausar (`Esc`). |
 | **Archivos y portapapeles** | Buzón aislado `Received` (máx. `1 MiB`, verificación SHA-256, sin sobrescritura ni traversal) e intercambio manual de texto en portapapeles. |
 | **Historial local** | Registro SQLite de dispositivos recientes, favoritos, alias personalizados y auditoría local (compatible con modo portable vía `nexusdesk-portable.flag`). |
@@ -34,8 +34,8 @@
 
 1. Descarga **`NexusDesk-Setup.exe`** desde la sección [**Releases**](../../releases/latest) e instálalo (creará automáticamente el acceso directo **NexusDesk** en tu Escritorio y Menú Inicio; requiere **WebView2 Runtime**).
 2. Ejecuta **NexusDesk** en ambos equipos Windows (el receptor queda listo en **TCP `47990`** y **UDP `47991`** al abrir la app).
-3. En el equipo receptor, comparte tu **IP LAN** (o **ID de 9 dígitos** en la misma red Wi-Fi) y el **código de un solo uso**.
-4. En el equipo operador, introduce la IP o el ID y el código, pulsa **Conectar** y confirma los permisos en el equipo receptor.
+3. En el equipo receptor, comparte el **código de un solo uso**.
+4. En el equipo operador, introduce únicamente el **código** (con IP manual opcional para Tailscale u otra subred), pulsa **Conectar** y confirma los permisos en el equipo receptor.
 
 ---
 

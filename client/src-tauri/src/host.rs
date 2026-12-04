@@ -14,7 +14,7 @@ use crate::{
     files::{list_inbox_files, read_inbox_file, save_file},
     input::InputGuard,
     network::spawn_lan_discovery,
-    screen::{capture_primary_screen, ScreenFeed},
+    screen::{capture_primary_screen, FrameUpdate, ScreenFeed},
     state::{
         new_pairing_code, AppState, HostTasks, PendingRequest, SharedApp, CLIPBOARD_LIMIT,
         MAX_NAME_LEN, PORT,
@@ -54,7 +54,7 @@ pub async fn start_host_listener(app: SharedApp) -> Result<()> {
         inner.id.clone()
     };
 
-    let discovery = spawn_lan_discovery(device_id);
+    let discovery = spawn_lan_discovery(app.clone(), device_id);
     let shared = app.clone();
     let listener_task = tokio::spawn(async move {
         // One host session at a time. Dropping this task also drops the connection and input guard.
@@ -157,11 +157,12 @@ pub async fn serve_client(socket: TcpStream, peer: String, app: SharedApp) -> Re
                 .next_frame()
                 .await
             {
-                Ok(frame) => Message::Image {
+                Ok(FrameUpdate::Image(frame)) => Message::Image {
                     jpeg: frame.jpeg.clone(),
                     width: frame.width,
                     height: frame.height,
                 },
+                Ok(FrameUpdate::Unchanged) => Message::Ok,
                 Err(error) => Message::Error(error.to_string()),
             }
         } else {

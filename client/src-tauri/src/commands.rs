@@ -11,7 +11,9 @@ use crate::{
     files::{read_limited, save_file},
     host::{start_host_listener, stop_host_listener},
     network::local_ipv4_addresses,
-    state::{err_string, new_pairing_code, SessionStatus, SharedApp, CLIPBOARD_LIMIT},
+    state::{
+        err_string, new_pairing_code, ConnectResult, SessionStatus, SharedApp, CLIPBOARD_LIMIT,
+    },
     storage::{list_devices, update_device_record},
     updater::{check_for_update, download_and_launch_installer, UpdateInfo},
     viewer::{connect_to_host, disconnect_viewer, exchange_message},
@@ -68,9 +70,9 @@ pub async fn stop_host(app: State<'_, SharedApp>) -> std::result::Result<(), Str
 #[tauri::command]
 pub async fn connect(
     app: State<'_, SharedApp>,
-    address: String,
+    address: Option<String>,
     code: String,
-) -> std::result::Result<Permissions, String> {
+) -> std::result::Result<ConnectResult, String> {
     connect_to_host(app.inner(), address, code)
         .await
         .map_err(err_string)
@@ -96,6 +98,7 @@ pub async fn frame(app: State<'_, SharedApp>) -> std::result::Result<Response, S
             packet.extend_from_slice(&jpeg);
             Ok(Response::new(packet))
         }
+        Message::Ok => Ok(Response::new(Vec::new())),
         _ => Err("Respuesta de pantalla inválida".into()),
     }
 }

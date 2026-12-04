@@ -4,11 +4,11 @@ use anyhow::{bail, ensure, Context, Result};
 use std::time::Duration;
 use tokio::{net::TcpStream, time::timeout};
 
-use nexus_core::{Channel, Message, Permissions};
+use nexus_core::{Channel, Message};
 
 use crate::{
-    network::resolve_target_ip,
-    state::{AppState, SharedApp, PORT},
+    network::resolve_target,
+    state::{AppState, ConnectResult, SharedApp, PORT},
     storage::upsert_device,
 };
 
@@ -17,14 +17,14 @@ const AUTH_RESPONSE_TIMEOUT: Duration = Duration::from_secs(65);
 const RPC_TIMEOUT: Duration = Duration::from_secs(12);
 const BYE_TIMEOUT: Duration = Duration::from_secs(1);
 
-/// Establishes an encrypted Noise connection to a literal IP or LAN 9-digit ID and awaits consent.
+/// Establishes an encrypted Noise connection using a literal IP, LAN ID, or code-only LAN lookup.
 pub async fn connect_to_host(
     app: &SharedApp,
-    address: String,
+    address: Option<String>,
     code: String,
-) -> Result<Permissions> {
-    let ip = resolve_target_ip(&address).await?;
+) -> Result<ConnectResult> {
     let key = nexus_core::pairing_key(&code)?;
+    let ip = resolve_target(address.as_deref(), &code).await?;
 
     let mut slot = app.viewer.lock().await;
     ensure!(slot.is_none(), "Desconecta la sesión actual primero");
@@ -33,7 +33,7 @@ pub async fn connect_to_host(
         .await
         .with_context(|| {
             format!(
-                "No se pudo conectar con {ip}:{PORT} (tiempo agotado). Verifica que el receptor esté iniciado y que el firewall de Windows permita NexusDesk en la red privada."
+                "No se pudo conectar con {ip}:{PORT} (tiempo agotado). Verifica que NexusDesk esté abierto en el otro equipo y que el firewall de Windows permita NexusDesk en la red privada."
             )
         })??;
     let mut channel = timeout(CONNECT_TIMEOUT, Channel::handshake(socket, &key, true)).await??;
@@ -46,9 +46,13 @@ pub async fn connect_to_host(
         bail!("El receptor rechazó la sesión");
     };
 
-    upsert_device(&app.lock_inner()?.db, &ip.to_string())?;
+    let resolved_address = ip.to_string();
+    upsert_device(&app.lock_inner()?.db, &resolved_address)?;
     *slot = Some(channel);
-    Ok(permissions)
+    Ok(ConnectResult {
+        permissions,
+        address: resolved_address,
+    })
 }
 
 /// Sends one request over the active viewer session and clears the session on transport/timeout failure.

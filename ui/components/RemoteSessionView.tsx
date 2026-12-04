@@ -1,18 +1,21 @@
 import { useState } from 'react';
 import type React from 'react';
 import {
+  Check,
   Clipboard,
   Download,
   FolderUp,
   Keyboard,
+  Lock,
   Maximize,
   Monitor,
   MoreHorizontal,
   Mouse,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import { listRemoteFiles, syncClipboard, transferFile } from '../api';
-import type { Permissions, SessionStats } from '../types';
+import { SHORT_PERMISSION_LABELS, type Permissions, type SessionStats } from '../types';
 import { FileTransferModal } from './FileTransferModal';
 
 interface RemoteSessionViewProps {
@@ -67,6 +70,11 @@ export function RemoteSessionView({
 }: RemoteSessionViewProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  const permissionEntries = Object.entries(SHORT_PERMISSION_LABELS) as [
+    keyof Permissions,
+    string,
+  ][];
 
   const toggleFullscreen = () =>
     onRun(async () => {
@@ -157,6 +165,25 @@ export function RemoteSessionView({
         </button>
       </div>
 
+      <div className="permissions-bar" aria-label="Permisos concedidos en esta sesión">
+        <span className="permissions-title">
+          <ShieldCheck size={14} /> Permisos concedidos:
+        </span>
+        {permissionEntries.map(([key, label]) => {
+          const allowed = permissions[key];
+          return (
+            <span
+              key={key}
+              className={`perm-pill ${allowed ? 'allowed' : 'denied'}`}
+              title={allowed ? `${label}: permitido` : `${label}: sin permiso`}
+            >
+              {allowed ? <Check size={12} /> : <Lock size={12} />}
+              {label}
+            </span>
+          );
+        })}
+      </div>
+
       {error && (
         <div className="alert">
           {error}
@@ -203,11 +230,11 @@ export function RemoteSessionView({
       </div>
 
       <div className="session-stats">
-        <span>{stats.fps.toFixed(1)} FPS medidos</span>
+        <span>{stats.fps.toFixed(1)} FPS</span>
         <span>{stats.roundtripMs ?? '—'} ms ida/vuelta</span>
         <span>{stats.width > 0 ? `${stats.width} × ${stats.height}` : '—'}</span>
-        <span>JPEG binario · Canvas</span>
-        <span>{stats.rateMbps.toFixed(2)} Mbps de imagen</span>
+        <span>GDI · JPEG nítido</span>
+        <span>{stats.rateMbps.toFixed(2)} Mbps</span>
         <span>Escape: pausar entrada</span>
       </div>
 

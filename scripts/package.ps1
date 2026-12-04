@@ -4,7 +4,9 @@ try {
     if (!(Test-Path 'target\release\NexusDesk.exe')) { throw 'Primero compila la distribución con npm run bundle.' }
     New-Item -ItemType Directory -Force artifacts\portable | Out-Null
     Copy-Item -LiteralPath target\release\NexusDesk.exe -Destination artifacts\NexusDesk.exe
-    Copy-Item -LiteralPath target\release\bundle\nsis\NexusDesk_0.1.0_x64-setup.exe -Destination artifacts\NexusDesk-Setup.exe
+    $setupExe = Get-Item 'target\release\bundle\nsis\*_x64-setup.exe' | Select-Object -First 1
+    if (!$setupExe) { throw 'No se encontró el instalador NSIS generado.' }
+    Copy-Item -LiteralPath $setupExe.FullName -Destination artifacts\NexusDesk-Setup.exe
     Copy-Item -LiteralPath artifacts\NexusDesk.exe,README.md,LICENSE -Destination artifacts\portable
     Copy-Item -LiteralPath docs -Destination artifacts\portable -Recurse -Force
     Set-Content -LiteralPath artifacts\portable\nexusdesk-portable.flag -Value 'Store application data beside the executable.'

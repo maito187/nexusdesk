@@ -9,9 +9,9 @@ import {
 } from '../api';
 import type { Permissions, RemoteInputMessage, SessionStats } from '../types';
 
-const FRAME_INTERVAL_MS = 33;
+const FRAME_INTERVAL_MS = 16;
 const HEARTBEAT_INTERVAL_MS = 2000;
-const POINTER_THROTTLE_MS = 16;
+const POINTER_THROTTLE_MS = 12;
 const MAX_QUEUED_POINTER_MOVES = 2;
 const STATS_INTERVAL_MS = 500;
 
@@ -35,6 +35,7 @@ export function useRemoteSession({
   onConnected,
 }: UseRemoteSessionOptions) {
   const [permissions, setPermissions] = useState<Permissions>();
+  const [remoteAddress, setRemoteAddress] = useState('');
   const [hasFrame, setHasFrame] = useState(false);
   const [stats, setStats] = useState<SessionStats>(INITIAL_STATS);
   const [connecting, setConnecting] = useState(false);
@@ -57,6 +58,9 @@ export function useRemoteSession({
     let byteCount = 0;
     let windowStart = performance.now();
     let reportedFirst = false;
+    let lastWidth = 0;
+    let lastHeight = 0;
+    let lastRtt: number | null = null;
 
     const loop = async () => {
       while (alive) {
@@ -66,46 +70,55 @@ export function useRemoteSession({
             const packet = await fetchFrame();
             if (!alive) return;
 
-            const bitmap = await createImageBitmap(packet.blob);
-            if (!alive) {
-              bitmap.close();
-              return;
-            }
-
-            const canvas = canvasRef.current;
-            if (canvas) {
-              if (canvas.width !== packet.width || canvas.height !== packet.height) {
-                canvas.width = packet.width;
-                canvas.height = packet.height;
+            if (packet) {
+              const bitmap = await createImageBitmap(packet.blob);
+              if (!alive) {
+                bitmap.close();
+                return;
               }
-              const ctx = canvas.getContext('2d', { alpha: false });
-              ctx?.drawImage(bitmap, 0, 0, packet.width, packet.height);
-            }
-            bitmap.close();
 
-            if (!reportedFirst) {
-              reportedFirst = true;
-              setHasFrame(true);
-              setStats({
-                fps: 0,
-                rateMbps: 0,
-                roundtripMs: packet.roundtrip_ms,
-                width: packet.width,
-                height: packet.height,
-              });
+              const canvas = canvasRef.current;
+              if (canvas) {
+                if (canvas.width !== packet.width || canvas.height !== packet.height) {
+                  canvas.width = packet.width;
+                  canvas.height = packet.height;
+                }
+                const ctx = canvas.getContext('2d', { alpha: false });
+                if (ctx) {
+                  ctx.imageSmoothingEnabled = true;
+                  ctx.imageSmoothingQuality = 'high';
+                  ctx.drawImage(bitmap, 0, 0, packet.width, packet.height);
+                }
+              }
+              bitmap.close();
+
+              lastWidth = packet.width;
+              lastHeight = packet.height;
+              lastRtt = packet.roundtrip_ms;
+              byteCount += packet.jpeg_bytes;
+
+              if (!reportedFirst) {
+                reportedFirst = true;
+                setHasFrame(true);
+                setStats({
+                  fps: 0,
+                  rateMbps: 0,
+                  roundtripMs: packet.roundtrip_ms,
+                  width: packet.width,
+                  height: packet.height,
+                });
+              }
             }
 
             frameCount++;
-            byteCount += packet.jpeg_bytes;
-
             const elapsed = performance.now() - windowStart;
-            if (elapsed >= STATS_INTERVAL_MS) {
+            if (elapsed >= STATS_INTERVAL_MS && reportedFirst) {
               setStats({
                 fps: (frameCount * 1000) / elapsed,
                 rateMbps: (byteCount * 8) / elapsed / 1000,
-                roundtripMs: packet.roundtrip_ms,
-                width: packet.width,
-                height: packet.height,
+                roundtripMs: lastRtt,
+                width: lastWidth,
+                height: lastHeight,
               });
               frameCount = 0;
               byteCount = 0;
@@ -118,6 +131,7 @@ export function useRemoteSession({
           if (alive) {
             onError(`Sesión finalizada: ${String(err)}`);
             setPermissions(undefined);
+            setRemoteAddress('');
             setHasFrame(false);
             setStats(INITIAL_STATS);
             onSessionEnded();
@@ -127,7 +141,7 @@ export function useRemoteSession({
         }
 
         const interval = permissions.screen ? FRAME_INTERVAL_MS : HEARTBEAT_INTERVAL_MS;
-        const delay = Math.max(2, interval - (performance.now() - tick));
+        const delay = Math.max(1, interval - (performance.now() - tick));
         await new Promise((resolve) => setTimeout(resolve, delay));
       }
     };
@@ -171,12 +185,13 @@ export function useRemoteSession({
   }, [queueInput]);
 
   const connect = useCallback(
-    async (address: string, code: string): Promise<boolean> => {
+    async (code: string, address?: string): Promise<boolean> => {
       setConnecting(true);
       onError('');
       try {
-        const granted = await connectViewer(address, code);
-        setPermissions(granted);
+        const result = await connectViewer(code, address);
+        setPermissions(result.permissions);
+        setRemoteAddress(result.address);
         setHasFrame(false);
         setStats(INITIAL_STATS);
         setInputEnabled(true);
@@ -195,6 +210,7 @@ export function useRemoteSession({
   const disconnect = useCallback(async () => {
     releaseInput();
     setPermissions(undefined);
+    setRemoteAddress('');
     setHasFrame(false);
     setStats(INITIAL_STATS);
     onSessionEnded();
@@ -267,6 +283,7 @@ export function useRemoteSession({
 
   return {
     permissions,
+    remoteAddress,
     hasFrame,
     stats,
     connecting,

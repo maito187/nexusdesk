@@ -76,7 +76,7 @@ export function App() {
     });
 
   const handleConnect = async () => {
-    const connected = await session.connect(address, code);
+    const connected = await session.connect(code, address);
     if (connected) {
       setCode('');
     }
@@ -221,7 +221,7 @@ export function App() {
             {checkingUpdate ? 'Comprobando…' : 'Buscar actualizaciones'}
           </button>
         )}
-        <span className="version">NexusDesk {updateInfo?.current_version ?? '0.1.0'}</span>
+        <span className="version">NexusDesk {updateInfo?.current_version ?? '0.1.1'}</span>
       </footer>
 
       {status?.pending && (
@@ -246,7 +246,7 @@ export function App() {
 
       {session.permissions && (
         <RemoteSessionView
-          address={address}
+          address={session.remoteAddress || address}
           inbox={status?.inbox}
           permissions={session.permissions}
           hasFrame={session.hasFrame}

@@ -370,10 +370,24 @@ header {
   font-size: 11px;
   color: #858a99;
   margin-top: 15px;
+  flex-wrap: wrap;
 }
 
 .connect-hint svg {
   color: #6d987e;
+}
+
+.link-btn {
+  margin-left: auto;
+  padding: 2px 6px;
+  font-size: 11px;
+  color: #7ab3ff;
+}
+
+.link-btn:hover {
+  background: transparent;
+  color: #a9ceff;
+  text-decoration: underline;
 }
 
 /* Device list & cards */
@@ -908,6 +922,47 @@ footer .version {
 .session-toolbar .selected {
   background: #244c6b;
   color: #c1e2ff;
+}
+
+.permissions-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  background: #1b1c21;
+  border-bottom: 1px solid #2d2f36;
+  flex-wrap: wrap;
+  font-size: 11px;
+}
+
+.permissions-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #a6abb7;
+  margin-right: 4px;
+}
+
+.perm-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  border: 1px solid transparent;
+}
+
+.perm-pill.allowed {
+  background: #1e352b;
+  border-color: #2f5a47;
+  color: #9ce0be;
+}
+
+.perm-pill.denied {
+  background: #25262c;
+  border-color: #34363f;
+  color: #7c808e;
 }
 
 .screen-container {
