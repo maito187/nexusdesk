@@ -1,11 +1,10 @@
-import { Copy, Monitor, Power, RefreshCw, Settings, ShieldCheck } from 'lucide-react';
+import { Copy, Monitor, RefreshCw, Settings, ShieldCheck } from 'lucide-react';
 import type { Status } from '../types';
 
 interface SidebarProps {
   status?: Status;
   onCopy: (value: string) => void;
   onRotateCode: () => void;
-  onToggleHost: () => void;
   onOpenSettings: () => void;
 }
 
@@ -13,7 +12,6 @@ export function Sidebar({
   status,
   onCopy,
   onRotateCode,
-  onToggleHost,
   onOpenSettings,
 }: SidebarProps) {
   const formattedId = status?.id.replace(/(\d{3})(?=\d)/g, '$1 ') ?? '—';
@@ -77,15 +75,8 @@ export function Sidebar({
 
       <div className="host-state">
         <span className={`dot ${status?.listening ? 'green' : ''}`} />
-        {status?.listening ? 'Receptor habilitado' : 'Receptor desactivado'}
+        {status?.listening ? 'Listo para recibir' : 'Puerto ocupado / inactivo'}
       </div>
-      <button
-        className={`host-toggle ${status?.listening ? 'active' : 'primary'}`}
-        onClick={onToggleHost}
-      >
-        <Power size={15} />
-        {status?.listening ? 'Detener receptor' : 'Iniciar receptor'}
-      </button>
 
       <div className="security-note">
         <ShieldCheck size={19} />

@@ -12,21 +12,20 @@ import {
   X,
 } from 'lucide-react';
 import { listRemoteFiles, syncClipboard, transferFile } from '../api';
-import type { Frame, Permissions } from '../types';
+import type { Permissions, SessionStats } from '../types';
 import { FileTransferModal } from './FileTransferModal';
 
 interface RemoteSessionViewProps {
   address: string;
   inbox?: string;
   permissions: Permissions;
-  frame?: Frame;
-  fps: number;
-  rate: number;
+  hasFrame: boolean;
+  stats: SessionStats;
   inputEnabled: boolean;
   error: string;
   notice: string;
   files: string[] | null;
-  screenRef: React.RefObject<HTMLImageElement | null>;
+  canvasRef: React.RefObject<HTMLCanvasElement | null>;
   sessionRef: React.RefObject<HTMLDivElement | null>;
   onClearError: () => void;
   onSetFiles: (files: string[] | null) => void;
@@ -35,7 +34,7 @@ interface RemoteSessionViewProps {
   onToggleInput: () => void;
   onReleaseInput: () => void;
   onPointer: (
-    event: React.MouseEvent<HTMLImageElement>,
+    event: React.MouseEvent<HTMLCanvasElement>,
     button?: number | null,
     down?: boolean,
     wheel?: number,
@@ -48,14 +47,13 @@ export function RemoteSessionView({
   address,
   inbox,
   permissions,
-  frame,
-  fps,
-  rate,
+  hasFrame,
+  stats,
   inputEnabled,
   error,
   notice,
   files,
-  screenRef,
+  canvasRef,
   sessionRef,
   onClearError,
   onSetFiles,
@@ -176,37 +174,40 @@ export function RemoteSessionView({
         onBlur={onReleaseInput}
         onContextMenu={(event) => event.preventDefault()}
       >
-        {frame ? (
-          <img
-            draggable={false}
-            ref={screenRef}
-            src={frame.data}
-            alt="Escritorio remoto en tiempo real"
-            onMouseMove={onPointer}
-            onMouseDown={(event) => {
-              event.preventDefault();
-              event.currentTarget.parentElement?.focus();
-              onPointer(event, event.button, true);
-            }}
-            onMouseUp={(event) => onPointer(event, event.button, false)}
-            onMouseLeave={onReleaseInput}
-            onWheel={(event) => onPointer(event, null, false, event.deltaY > 0 ? -120 : 120)}
-          />
+        {permissions.screen ? (
+          <>
+            <canvas
+              ref={canvasRef}
+              className={hasFrame ? '' : 'hidden'}
+              style={
+                stats.width > 0 && stats.height > 0
+                  ? { aspectRatio: `${stats.width} / ${stats.height}` }
+                  : undefined
+              }
+              aria-label="Escritorio remoto en tiempo real"
+              onMouseMove={onPointer}
+              onMouseDown={(event) => {
+                event.preventDefault();
+                event.currentTarget.parentElement?.focus();
+                onPointer(event, event.button, true);
+              }}
+              onMouseUp={(event) => onPointer(event, event.button, false)}
+              onMouseLeave={onReleaseInput}
+              onWheel={(event) => onPointer(event, null, false, event.deltaY > 0 ? -120 : 120)}
+            />
+            {!hasFrame && <p>Recibiendo pantalla…</p>}
+          </>
         ) : (
-          <p>
-            {permissions.screen
-              ? 'Recibiendo pantalla…'
-              : 'El receptor no concedió acceso a la pantalla.'}
-          </p>
+          <p>El receptor no concedió acceso a la pantalla.</p>
         )}
       </div>
 
       <div className="session-stats">
-        <span>{fps.toFixed(1)} FPS medidos</span>
-        <span>{frame?.roundtrip_ms ?? '—'} ms captura + ida/vuelta</span>
-        <span>{frame ? `${frame.width} × ${frame.height}` : '—'}</span>
-        <span>JPEG · CPU</span>
-        <span>{rate.toFixed(2)} Mbps de imagen</span>
+        <span>{stats.fps.toFixed(1)} FPS medidos</span>
+        <span>{stats.roundtripMs ?? '—'} ms ida/vuelta</span>
+        <span>{stats.width > 0 ? `${stats.width} × ${stats.height}` : '—'}</span>
+        <span>JPEG binario · Canvas</span>
+        <span>{stats.rateMbps.toFixed(2)} Mbps de imagen</span>
         <span>Escape: pausar entrada</span>
       </div>
 

@@ -44,8 +44,8 @@ export function SettingsModal({ inbox, onRotateCode, onClose }: SettingsModalPro
 
         <h3>Pantalla</h3>
         <p>
-          Monitor principal, captura JPEG por CPU, hasta 1600 × 900. La frecuencia real se
-          muestra durante la sesión. WebRTC y aceleración por hardware pendientes.
+          Monitor principal, captura JPEG optimizada por CPU, hasta 1280 × 720 con canal binario y
+          renderizado directo en canvas. La frecuencia real se muestra durante la sesión.
         </p>
         <p className="tiny">Apache-2.0 · Código fuente y estado detallado en README.md</p>
       </section>

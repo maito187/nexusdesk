@@ -56,15 +56,6 @@ pub struct HostTasks {
     pub discovery: JoinHandle<()>,
 }
 
-#[derive(Serialize)]
-pub struct FramePayload {
-    pub data: String,
-    pub width: u32,
-    pub height: u32,
-    pub roundtrip_ms: u128,
-    pub jpeg_bytes: usize,
-}
-
 pub struct InnerState {
     pub id: String,
     pub code: String,

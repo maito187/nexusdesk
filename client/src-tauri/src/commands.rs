@@ -1,10 +1,9 @@
 //! Tauri IPC command handlers exposed to the React frontend.
 
 use anyhow::{bail, ensure, Context, Result};
-use base64::Engine;
 use sha2::{Digest, Sha256};
 use std::time::Instant;
-use tauri::State;
+use tauri::{ipc::Response, State};
 
 use nexus_core::{Message, Permissions};
 
@@ -12,9 +11,7 @@ use crate::{
     files::{read_limited, save_file},
     host::{start_host_listener, stop_host_listener},
     network::local_ipv4_addresses,
-    state::{
-        err_string, new_pairing_code, FramePayload, SessionStatus, SharedApp, CLIPBOARD_LIMIT,
-    },
+    state::{err_string, new_pairing_code, SessionStatus, SharedApp, CLIPBOARD_LIMIT},
     storage::{list_devices, update_device_record},
     viewer::{connect_to_host, disconnect_viewer, exchange_message},
 };
@@ -61,7 +58,10 @@ pub async fn start_host(app: State<'_, SharedApp>) -> std::result::Result<(), St
 
 #[tauri::command]
 pub async fn stop_host(app: State<'_, SharedApp>) -> std::result::Result<(), String> {
-    stop_host_listener(app.inner()).await.map_err(err_string)
+    stop_host_listener(app.inner()).await.map_err(err_string)?;
+    start_host_listener(app.inner().clone())
+        .await
+        .map_err(err_string)
 }
 
 #[tauri::command]
@@ -76,7 +76,7 @@ pub async fn connect(
 }
 
 #[tauri::command]
-pub async fn frame(app: State<'_, SharedApp>) -> std::result::Result<FramePayload, String> {
+pub async fn frame(app: State<'_, SharedApp>) -> std::result::Result<Response, String> {
     let start = Instant::now();
     match exchange_message(&app, Message::Frame)
         .await
@@ -86,16 +86,15 @@ pub async fn frame(app: State<'_, SharedApp>) -> std::result::Result<FramePayloa
             jpeg,
             width,
             height,
-        } => Ok(FramePayload {
-            jpeg_bytes: jpeg.len(),
-            data: format!(
-                "data:image/jpeg;base64,{}",
-                base64::engine::general_purpose::STANDARD.encode(jpeg)
-            ),
-            width,
-            height,
-            roundtrip_ms: start.elapsed().as_millis(),
-        }),
+        } => {
+            let roundtrip_ms = start.elapsed().as_millis().min(u32::MAX as u128) as u32;
+            let mut packet = Vec::with_capacity(12 + jpeg.len());
+            packet.extend_from_slice(&width.to_le_bytes());
+            packet.extend_from_slice(&height.to_le_bytes());
+            packet.extend_from_slice(&roundtrip_ms.to_le_bytes());
+            packet.extend_from_slice(&jpeg);
+            Ok(Response::new(packet))
+        }
         _ => Err("Respuesta de pantalla inválida".into()),
     }
 }

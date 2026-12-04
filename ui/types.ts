@@ -29,12 +29,20 @@ export type Status = {
   devices: Device[];
 };
 
-export type Frame = {
-  data: string;
+export type FramePacket = {
+  blob: Blob;
   width: number;
   height: number;
   roundtrip_ms: number;
   jpeg_bytes: number;
+};
+
+export type SessionStats = {
+  fps: number;
+  rateMbps: number;
+  roundtripMs: number | null;
+  width: number;
+  height: number;
 };
 
 export type DeviceTab = 'Recientes' | 'Favoritos' | 'Todos los dispositivos';

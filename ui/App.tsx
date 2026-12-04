@@ -1,8 +1,7 @@
 import { useCallback, useState } from 'react';
-import { Check, LockKeyhole, Power, ShieldCheck, X } from 'lucide-react';
+import { Check, LockKeyhole, ShieldCheck, X } from 'lucide-react';
 import {
   rotateCode,
-  startHost,
   stopHost,
   submitConsent,
   updateDevice,
@@ -71,7 +70,6 @@ export function App() {
         status={status}
         onCopy={handleCopy}
         onRotateCode={() => void runAction(rotateCode)}
-        onToggleHost={() => void runAction(status?.listening ? stopHost : startHost)}
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
@@ -145,13 +143,9 @@ export function App() {
       <footer>
         <span>
           <span className={`dot ${status?.listening ? 'green' : ''}`} />
-          {status?.listening ? `Receptor activo · TCP ${HOST_PORT}` : 'Receptor detenido'}
+          {status?.listening ? `Receptor activo · TCP ${HOST_PORT}` : 'Receptor inactivo'}
         </span>
         <span>Servidor: conexión directa</span>
-        <button onClick={() => void runAction(status?.listening ? stopHost : startHost)}>
-          <Power size={14} />
-          {status?.listening ? 'Detener receptor' : 'Iniciar receptor'}
-        </button>
         <span className="version">NexusDesk 0.1.0</span>
       </footer>
 
@@ -175,14 +169,13 @@ export function App() {
           address={address}
           inbox={status?.inbox}
           permissions={session.permissions}
-          frame={session.frame}
-          fps={session.fps}
-          rate={session.rate}
+          hasFrame={session.hasFrame}
+          stats={session.stats}
           inputEnabled={session.inputEnabled}
           error={error}
           notice={notice}
           files={files}
-          screenRef={session.screenRef}
+          canvasRef={session.canvasRef}
           sessionRef={session.sessionRef}
           onClearError={() => setError('')}
           onSetFiles={setFiles}

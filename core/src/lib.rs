@@ -13,6 +13,8 @@ const MAX_HANDSHAKE_RECORD: usize = 1024;
 const MAX_FILENAME_LEN: usize = 120;
 const PAIRING_KEY_BYTES: usize = 16;
 const FRAME_HEADER_LEN: usize = 4;
+const BINARY_IMAGE_TAG: u8 = 0x01;
+const IMAGE_META_LEN: usize = 9;
 
 /// Session-level capabilities explicitly granted by the host user.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -144,11 +146,32 @@ impl Channel {
 
     /// Serializes, frames, and encrypts one [`Message`] across Noise transport records.
     pub async fn send(&mut self, message: &Message) -> Result<()> {
-        let bytes = serde_json::to_vec(message)?;
-        ensure!(bytes.len() <= MAX_MESSAGE, "Mensaje demasiado grande");
-        // Length is inside the authenticated first Noise record.
-        let mut payload = (bytes.len() as u32).to_be_bytes().to_vec();
-        payload.extend(bytes);
+        let payload = match message {
+            Message::Image {
+                jpeg,
+                width,
+                height,
+            } => {
+                let logical_len = IMAGE_META_LEN + jpeg.len();
+                ensure!(logical_len <= MAX_MESSAGE, "Mensaje demasiado grande");
+                let mut out = Vec::with_capacity(FRAME_HEADER_LEN + logical_len);
+                out.extend_from_slice(&(logical_len as u32).to_be_bytes());
+                out.push(BINARY_IMAGE_TAG);
+                out.extend_from_slice(&width.to_be_bytes());
+                out.extend_from_slice(&height.to_be_bytes());
+                out.extend_from_slice(jpeg);
+                out
+            }
+            _ => {
+                let json = serde_json::to_vec(message)?;
+                ensure!(json.len() <= MAX_MESSAGE, "Mensaje demasiado grande");
+                let mut out = Vec::with_capacity(FRAME_HEADER_LEN + json.len());
+                out.extend_from_slice(&(json.len() as u32).to_be_bytes());
+                out.extend_from_slice(&json);
+                out
+            }
+        };
+
         let mut encrypted = vec![0; 65535];
         for chunk in payload.chunks(CHUNK) {
             let n = self.noise.write_message(chunk, &mut encrypted)?;
@@ -178,6 +201,7 @@ impl Channel {
                 let total = u32::from_be_bytes(plain[..FRAME_HEADER_LEN].try_into()?) as usize;
                 ensure!(total <= MAX_MESSAGE && total > 0, "Longitud inválida");
                 expected = Some(total);
+                bytes.reserve(total);
                 bytes.extend_from_slice(&plain[FRAME_HEADER_LEN..len]);
             } else {
                 bytes.extend_from_slice(&plain[..len]);
@@ -187,6 +211,16 @@ impl Channel {
                 bail!("Longitud inconsistente");
             }
             if bytes.len() == total {
+                if bytes.first() == Some(&BINARY_IMAGE_TAG) {
+                    ensure!(bytes.len() >= IMAGE_META_LEN, "Imagen binaria incompleta");
+                    let width = u32::from_be_bytes(bytes[1..5].try_into()?);
+                    let height = u32::from_be_bytes(bytes[5..9].try_into()?);
+                    return Ok(Message::Image {
+                        jpeg: bytes[IMAGE_META_LEN..].to_vec(),
+                        width,
+                        height,
+                    });
+                }
                 return Ok(serde_json::from_slice(&bytes)?);
             }
         }
@@ -246,6 +280,42 @@ mod tests {
         let result = Channel::handshake(TcpStream::connect(addr).await?, &[2; 32], true).await;
         assert!(result.is_err());
         assert!(server.await?);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn binary_image_roundtrip_preserves_bytes() -> Result<()> {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?;
+        let key = pairing_key("0123456789abcdef0123456789abcdef")?;
+        let jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 42, 99, 0xFF, 0xD9];
+        let expected = jpeg.clone();
+
+        let server = tokio::spawn(async move {
+            let (s, _) = listener.accept().await?;
+            let mut c = Channel::handshake(s, &key, false).await?;
+            c.send(&Message::Image {
+                jpeg,
+                width: 1280,
+                height: 720,
+            })
+            .await
+        });
+
+        let mut client = Channel::handshake(TcpStream::connect(addr).await?, &key, true).await?;
+        match client.recv().await? {
+            Message::Image {
+                jpeg,
+                width,
+                height,
+            } => {
+                assert_eq!(width, 1280);
+                assert_eq!(height, 720);
+                assert_eq!(jpeg, expected);
+            }
+            _ => panic!("expected image"),
+        }
+        server.await??;
         Ok(())
     }
 }

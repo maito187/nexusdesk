@@ -23,7 +23,7 @@
 |---|---|
 | **Transporte cifrado** | Handshake autenticado con **Noise (`NNpsk0_25519_ChaChaPoly_BLAKE2s`)** sobre TCP (`47990`), con código efímero de un solo uso (128 bits). |
 | **Control por consentimiento** | Cada sesión entrante exige aprobación manual en el equipo receptor con permisos granulares: pantalla, teclado, ratón, archivos y portapapeles. |
-| **Captura de pantalla** | Captura del monitor principal escalada hasta `1600 × 900` y codificada en JPEG por CPU, con métricas reales de FPS, latencia y bitrate. |
+| **Captura de pantalla** | Captura del monitor principal en segundo plano escalada hasta `1280 × 720`, codificada en JPEG por CPU, enviada en binario y renderizada en `<canvas>` hasta ~30 FPS. |
 | **Entrada remota segura** | Inyección mediante `SendInput` / `SetCursorPos` en Windows con liberación automática (`Drop`) de teclas y botones al desconectar o pausar (`Esc`). |
 | **Archivos y portapapeles** | Buzón aislado `Received` (máx. `1 MiB`, verificación SHA-256, sin sobrescritura ni traversal) e intercambio manual de texto en portapapeles. |
 | **Historial local** | Registro SQLite de dispositivos recientes, favoritos, alias personalizados y auditoría local (compatible con modo portable vía `nexusdesk-portable.flag`). |
@@ -33,9 +33,9 @@
 ## Inicio rápido (Instalador)
 
 1. Descarga **`NexusDesk-Setup.exe`** desde la sección [**Releases**](../../releases/latest) e instálalo (creará automáticamente el acceso directo **NexusDesk** en tu Escritorio y Menú Inicio; requiere **WebView2 Runtime**).
-2. Ejecuta **NexusDesk** en ambos equipos Windows.
-3. En el equipo receptor, pulsa **Iniciar receptor** (puerto **TCP `47990`** y descubrimiento local **UDP `47991`**) y comparte tu **IP LAN** (mostrada en el panel izquierdo) o tu **ID de 9 dígitos** junto con el **código de un solo uso**.
-4. En el equipo operador, introduce la IP (o el ID de 9 dígitos si ambos están en el mismo Wi-Fi/LAN) y el código, pulsa **Conectar** y confirma los permisos en el equipo receptor.
+2. Ejecuta **NexusDesk** en ambos equipos Windows (el receptor queda listo en **TCP `47990`** y **UDP `47991`** al abrir la app).
+3. En el equipo receptor, comparte tu **IP LAN** (o **ID de 9 dígitos** en la misma red Wi-Fi) y el **código de un solo uso**.
+4. En el equipo operador, introduce la IP o el ID y el código, pulsa **Conectar** y confirma los permisos en el equipo receptor.
 
 ---
 

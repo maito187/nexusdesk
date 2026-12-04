@@ -7,12 +7,21 @@ import {
   sendHeartbeat,
   sendRemoteInput,
 } from '../api';
-import type { Frame, Permissions, RemoteInputMessage } from '../types';
+import type { Permissions, RemoteInputMessage, SessionStats } from '../types';
 
-const FRAME_INTERVAL_MS = 120;
+const FRAME_INTERVAL_MS = 33;
 const HEARTBEAT_INTERVAL_MS = 2000;
-const POINTER_THROTTLE_MS = 45;
+const POINTER_THROTTLE_MS = 16;
 const MAX_QUEUED_POINTER_MOVES = 2;
+const STATS_INTERVAL_MS = 500;
+
+const INITIAL_STATS: SessionStats = {
+  fps: 0,
+  rateMbps: 0,
+  roundtripMs: null,
+  width: 0,
+  height: 0,
+};
 
 interface UseRemoteSessionOptions {
   onError: (message: string) => void;
@@ -26,13 +35,12 @@ export function useRemoteSession({
   onConnected,
 }: UseRemoteSessionOptions) {
   const [permissions, setPermissions] = useState<Permissions>();
-  const [frame, setFrame] = useState<Frame>();
-  const [fps, setFps] = useState(0);
-  const [rate, setRate] = useState(0);
+  const [hasFrame, setHasFrame] = useState(false);
+  const [stats, setStats] = useState<SessionStats>(INITIAL_STATS);
   const [connecting, setConnecting] = useState(false);
   const [inputEnabled, setInputEnabled] = useState(true);
 
-  const screenRef = useRef<HTMLImageElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const sessionRef = useRef<HTMLDivElement>(null);
   const inputQueueRef = useRef(Promise.resolve());
   const queuedCountRef = useRef(0);
@@ -48,23 +56,57 @@ export function useRemoteSession({
     let frameCount = 0;
     let byteCount = 0;
     let windowStart = performance.now();
+    let reportedFirst = false;
 
     const loop = async () => {
       while (alive) {
         const tick = performance.now();
         try {
           if (permissions.screen) {
-            const nextFrame = await fetchFrame();
+            const packet = await fetchFrame();
             if (!alive) return;
 
-            setFrame(nextFrame);
+            const bitmap = await createImageBitmap(packet.blob);
+            if (!alive) {
+              bitmap.close();
+              return;
+            }
+
+            const canvas = canvasRef.current;
+            if (canvas) {
+              if (canvas.width !== packet.width || canvas.height !== packet.height) {
+                canvas.width = packet.width;
+                canvas.height = packet.height;
+              }
+              const ctx = canvas.getContext('2d', { alpha: false });
+              ctx?.drawImage(bitmap, 0, 0, packet.width, packet.height);
+            }
+            bitmap.close();
+
+            if (!reportedFirst) {
+              reportedFirst = true;
+              setHasFrame(true);
+              setStats({
+                fps: 0,
+                rateMbps: 0,
+                roundtripMs: packet.roundtrip_ms,
+                width: packet.width,
+                height: packet.height,
+              });
+            }
+
             frameCount++;
-            byteCount += nextFrame.jpeg_bytes;
+            byteCount += packet.jpeg_bytes;
 
             const elapsed = performance.now() - windowStart;
-            if (elapsed >= 1000) {
-              setFps((frameCount * 1000) / elapsed);
-              setRate((byteCount * 8) / elapsed / 1000);
+            if (elapsed >= STATS_INTERVAL_MS) {
+              setStats({
+                fps: (frameCount * 1000) / elapsed,
+                rateMbps: (byteCount * 8) / elapsed / 1000,
+                roundtripMs: packet.roundtrip_ms,
+                width: packet.width,
+                height: packet.height,
+              });
               frameCount = 0;
               byteCount = 0;
               windowStart = performance.now();
@@ -76,7 +118,8 @@ export function useRemoteSession({
           if (alive) {
             onError(`Sesión finalizada: ${String(err)}`);
             setPermissions(undefined);
-            setFrame(undefined);
+            setHasFrame(false);
+            setStats(INITIAL_STATS);
             onSessionEnded();
             void disconnectViewer();
           }
@@ -84,7 +127,7 @@ export function useRemoteSession({
         }
 
         const interval = permissions.screen ? FRAME_INTERVAL_MS : HEARTBEAT_INTERVAL_MS;
-        const delay = Math.max(10, interval - (performance.now() - tick));
+        const delay = Math.max(2, interval - (performance.now() - tick));
         await new Promise((resolve) => setTimeout(resolve, delay));
       }
     };
@@ -134,8 +177,8 @@ export function useRemoteSession({
       try {
         const granted = await connectViewer(address, code);
         setPermissions(granted);
-        setFps(0);
-        setRate(0);
+        setHasFrame(false);
+        setStats(INITIAL_STATS);
         setInputEnabled(true);
         await onConnected();
         return true;
@@ -152,7 +195,8 @@ export function useRemoteSession({
   const disconnect = useCallback(async () => {
     releaseInput();
     setPermissions(undefined);
-    setFrame(undefined);
+    setHasFrame(false);
+    setStats(INITIAL_STATS);
     onSessionEnded();
     await inputQueueRef.current;
     await disconnectViewer();
@@ -160,15 +204,16 @@ export function useRemoteSession({
 
   const handlePointer = useCallback(
     (
-      event: React.MouseEvent<HTMLImageElement>,
+      event: React.MouseEvent<HTMLCanvasElement>,
       button: number | null = null,
       down = false,
       wheel = 0,
     ) => {
-      if (!permissions?.mouse || !inputEnabled || !screenRef.current) return;
+      if (!permissions?.mouse || !inputEnabled || !canvasRef.current) return;
 
-      const rect = screenRef.current.getBoundingClientRect();
-      // The image element itself matches the rendered bitmap without letterbox padding.
+      const rect = canvasRef.current.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+
       const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
       const y = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
       lastPointRef.current = { x, y };
@@ -222,12 +267,11 @@ export function useRemoteSession({
 
   return {
     permissions,
-    frame,
-    fps,
-    rate,
+    hasFrame,
+    stats,
     connecting,
     inputEnabled,
-    screenRef,
+    canvasRef,
     sessionRef,
     connect,
     disconnect,

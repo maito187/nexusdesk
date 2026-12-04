@@ -30,7 +30,7 @@ fn main() {
             let db = init_db(&dir.join("nexusdesk.db"))?;
             let id = get_or_create_device_id(&db)?;
 
-            app.manage(Arc::new(AppState {
+            let shared = Arc::new(AppState {
                 inner: Mutex::new(InnerState {
                     id,
                     code: new_pairing_code(),
@@ -43,7 +43,11 @@ fn main() {
                 listener: AsyncMutex::new(None),
                 viewer: AsyncMutex::new(None),
                 inbox,
-            }));
+            });
+            app.manage(shared.clone());
+            tauri::async_runtime::spawn(async move {
+                let _ = host::start_host_listener(shared).await;
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

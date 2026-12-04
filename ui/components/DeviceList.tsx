@@ -83,8 +83,8 @@ export function DeviceList({ devices, onSelectAddress, onUpdateDevice }: DeviceL
               : 'Los equipos aparecerán después de una conexión autorizada.'}
           </p>
           <div>
-            <span>1</span> Inicia el receptor <i>→</i>
-            <span>2</span> Comparte IP y código <i>→</i>
+            <span>1</span> Abre NexusDesk <i>→</i>
+            <span>2</span> Comparte IP o ID y código <i>→</i>
             <span>3</span> Autoriza el acceso
           </div>
         </div>

@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { Frame, Permissions, RemoteInputMessage, Status } from './types';
+import type { FramePacket, Permissions, RemoteInputMessage, Status } from './types';
 
 export const fetchStatus = (): Promise<Status> => invoke<Status>('status');
 
@@ -8,8 +8,6 @@ export const rotateCode = (): Promise<void> => invoke('rotate_code');
 export const submitConsent = (permissions: Permissions | null): Promise<void> =>
   invoke('consent', { permissions });
 
-export const startHost = (): Promise<void> => invoke('start_host');
-
 export const stopHost = (): Promise<void> => invoke('stop_host');
 
 export const connectViewer = (address: string, code: string): Promise<Permissions> =>
@@ -17,7 +15,23 @@ export const connectViewer = (address: string, code: string): Promise<Permission
 
 export const disconnectViewer = (): Promise<void> => invoke('disconnect');
 
-export const fetchFrame = (): Promise<Frame> => invoke<Frame>('frame');
+const FRAME_HEADER_BYTES = 12;
+
+export const fetchFrame = async (): Promise<FramePacket> => {
+  const buffer = await invoke<ArrayBuffer>('frame');
+  const view = new DataView(buffer);
+  const width = view.getUint32(0, true);
+  const height = view.getUint32(4, true);
+  const roundtrip_ms = view.getUint32(8, true);
+  const jpegSlice = buffer.slice(FRAME_HEADER_BYTES);
+  return {
+    blob: new Blob([jpegSlice], { type: 'image/jpeg' }),
+    width,
+    height,
+    roundtrip_ms,
+    jpeg_bytes: jpegSlice.byteLength,
+  };
+};
 
 export const sendHeartbeat = (): Promise<void> => invoke('heartbeat');
 

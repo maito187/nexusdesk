@@ -14,7 +14,7 @@ use crate::{
     files::{list_inbox_files, read_inbox_file, save_file},
     input::InputGuard,
     network::spawn_lan_discovery,
-    screen::capture_primary_screen,
+    screen::{capture_primary_screen, ScreenFeed},
     state::{
         new_pairing_code, AppState, HostTasks, PendingRequest, SharedApp, CLIPBOARD_LIMIT,
         MAX_NAME_LEN, PORT,
@@ -144,14 +144,31 @@ pub async fn serve_client(socket: TcpStream, peer: String, app: SharedApp) -> Re
     }
 
     let mut input = InputGuard::default();
+    let mut screen_feed = permissions.screen.then(ScreenFeed::start);
     loop {
         let request = timeout(SESSION_IO_TIMEOUT, channel.recv()).await??;
         if matches!(request, Message::Bye) {
             break;
         }
-        let response = match handle_request(request, &permissions, &app, &mut input) {
-            Ok(message) => message,
-            Err(error) => Message::Error(error.to_string()),
+        let response = if matches!(request, Message::Frame) && permissions.screen {
+            match screen_feed
+                .as_mut()
+                .expect("screen feed initialized when screen permission is granted")
+                .next_frame()
+                .await
+            {
+                Ok(frame) => Message::Image {
+                    jpeg: frame.jpeg.clone(),
+                    width: frame.width,
+                    height: frame.height,
+                },
+                Err(error) => Message::Error(error.to_string()),
+            }
+        } else {
+            match handle_request(request, &permissions, &app, &mut input) {
+                Ok(message) => message,
+                Err(error) => Message::Error(error.to_string()),
+            }
         };
         timeout(SESSION_IO_TIMEOUT, channel.send(&response)).await??;
     }

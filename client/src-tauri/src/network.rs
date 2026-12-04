@@ -138,7 +138,7 @@ pub async fn resolve_lan_id_on_port(id: &str, discovery_port: u16) -> Result<IpA
         }
     })
     .await
-    .context("No se encontró ningún receptor activo con ese ID en tu red local. Asegúrate de pulsar 'Iniciar receptor' en el otro equipo o usa su IP LAN (ej. 192.168.x.x).")??;
+    .context("No se encontró ningún equipo activo con ese ID en tu red local. Asegúrate de que NexusDesk esté abierto en el otro equipo o usa su IP LAN (ej. 192.168.x.x).")??;
 
     Ok(matched)
 }
