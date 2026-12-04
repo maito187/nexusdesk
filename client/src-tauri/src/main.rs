@@ -4,6 +4,7 @@ mod commands;
 mod files;
 mod host;
 mod input;
+mod network;
 mod screen;
 mod state;
 mod storage;

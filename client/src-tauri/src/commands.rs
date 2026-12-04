@@ -11,6 +11,7 @@ use nexus_core::{Message, Permissions};
 use crate::{
     files::{read_limited, save_file},
     host::{start_host_listener, stop_host_listener},
+    network::local_ipv4_addresses,
     state::{
         err_string, new_pairing_code, FramePayload, SessionStatus, SharedApp, CLIPBOARD_LIMIT,
     },
@@ -24,6 +25,7 @@ pub fn status(app: State<'_, SharedApp>) -> std::result::Result<SessionStatus, S
     Ok(SessionStatus {
         id: inner.id.clone(),
         code: inner.code.clone(),
+        local_ips: local_ipv4_addresses(),
         listening: inner.listening,
         pending: inner.pending.clone(),
         active: inner.active.clone(),

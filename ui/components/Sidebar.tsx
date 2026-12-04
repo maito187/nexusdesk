@@ -1,16 +1,25 @@
-import { Copy, Monitor, RefreshCw, Settings, ShieldCheck } from 'lucide-react';
+import { Copy, Monitor, Power, RefreshCw, Settings, ShieldCheck } from 'lucide-react';
 import type { Status } from '../types';
 
 interface SidebarProps {
   status?: Status;
   onCopy: (value: string) => void;
   onRotateCode: () => void;
+  onToggleHost: () => void;
   onOpenSettings: () => void;
 }
 
-export function Sidebar({ status, onCopy, onRotateCode, onOpenSettings }: SidebarProps) {
+export function Sidebar({
+  status,
+  onCopy,
+  onRotateCode,
+  onToggleHost,
+  onOpenSettings,
+}: SidebarProps) {
   const formattedId = status?.id.replace(/(\d{3})(?=\d)/g, '$1 ') ?? '—';
   const formattedCode = status?.code.match(/.{1,4}/g)?.join(' ') ?? '—';
+  const primaryIp = status?.local_ips[0] ?? 'Sin IP detectada';
+  const extraIps = status?.local_ips.slice(1) ?? [];
 
   return (
     <aside>
@@ -31,14 +40,27 @@ export function Sidebar({ status, onCopy, onRotateCode, onOpenSettings }: Sideba
         Mantén el control.
       </p>
 
-      <label className="field-label">Identificador local</label>
+      <label className="field-label">IP en tu red (LAN)</label>
+      <div className="id-row">
+        <b className="ip-value">{primaryIp}</b>
+        {status?.local_ips[0] && (
+          <button title="Copiar IP LAN" onClick={() => onCopy(status.local_ips[0])}>
+            <Copy size={15} />
+          </button>
+        )}
+      </div>
+      {extraIps.length > 0 && (
+        <p className="tiny">Otras IPs: {extraIps.join(' · ')}</p>
+      )}
+
+      <label className="field-label">ID en red local</label>
       <div className="id-row">
         <b>{formattedId}</b>
         <button title="Copiar ID" onClick={() => onCopy(status?.id ?? '')}>
           <Copy size={15} />
         </button>
       </div>
-      <p className="tiny">El MVP conecta mediante IP. Este ID aún no tiene resolución global.</p>
+      <p className="tiny">Usa la IP LAN o este ID dentro de tu misma red Wi-Fi.</p>
 
       <label className="field-label">Código de un solo uso</label>
       <div className="code">
@@ -57,6 +79,13 @@ export function Sidebar({ status, onCopy, onRotateCode, onOpenSettings }: Sideba
         <span className={`dot ${status?.listening ? 'green' : ''}`} />
         {status?.listening ? 'Receptor habilitado' : 'Receptor desactivado'}
       </div>
+      <button
+        className={`host-toggle ${status?.listening ? 'active' : 'primary'}`}
+        onClick={onToggleHost}
+      >
+        <Power size={15} />
+        {status?.listening ? 'Detener receptor' : 'Iniciar receptor'}
+      </button>
 
       <div className="security-note">
         <ShieldCheck size={19} />

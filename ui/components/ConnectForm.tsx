@@ -34,10 +34,10 @@ export function ConnectForm({
           <div className="address">
             <Monitor size={20} />
             <input
-              aria-label="IP remota"
+              aria-label="IP o ID remoto"
               value={address}
               onChange={(event) => onAddressChange(event.target.value)}
-              placeholder="Dirección IP del equipo remoto"
+              placeholder="IP LAN / Tailscale o ID de 9 dígitos (misma red)"
               required
             />
           </div>
@@ -65,7 +65,7 @@ export function ConnectForm({
       </form>
 
       <div className="connect-hint">
-        <ShieldCheck size={14} /> Conexión cifrada y confirmación en el equipo remoto.
+        <ShieldCheck size={14} /> Conexión cifrada por IP directa o por ID de 9 dígitos dentro de tu red local.
       </div>
     </section>
   );

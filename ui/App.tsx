@@ -71,6 +71,7 @@ export function App() {
         status={status}
         onCopy={handleCopy}
         onRotateCode={() => void runAction(rotateCode)}
+        onToggleHost={() => void runAction(status?.listening ? stopHost : startHost)}
         onOpenSettings={() => setSettingsOpen(true)}
       />
 

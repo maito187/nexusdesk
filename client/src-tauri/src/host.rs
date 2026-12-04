@@ -13,9 +13,11 @@ use nexus_core::{Channel, Message, Permissions};
 use crate::{
     files::{list_inbox_files, read_inbox_file, save_file},
     input::InputGuard,
+    network::spawn_lan_discovery,
     screen::capture_primary_screen,
     state::{
-        new_pairing_code, AppState, PendingRequest, SharedApp, CLIPBOARD_LIMIT, MAX_NAME_LEN, PORT,
+        new_pairing_code, AppState, HostTasks, PendingRequest, SharedApp, CLIPBOARD_LIMIT,
+        MAX_NAME_LEN, PORT,
     },
     storage::record_audit,
 };
@@ -38,7 +40,7 @@ impl Drop for HostGuard {
     }
 }
 
-/// Starts the single-session TCP host listener if not already running.
+/// Starts the single-session TCP host listener and LAN ID responder if not already running.
 pub async fn start_host_listener(app: SharedApp) -> Result<()> {
     let mut handle = app.listener.lock().await;
     if handle.is_some() {
@@ -46,10 +48,15 @@ pub async fn start_host_listener(app: SharedApp) -> Result<()> {
     }
 
     let listener = TcpListener::bind(("0.0.0.0", PORT)).await?;
-    app.lock_inner()?.listening = true;
+    let device_id = {
+        let mut inner = app.lock_inner()?;
+        inner.listening = true;
+        inner.id.clone()
+    };
 
+    let discovery = spawn_lan_discovery(device_id);
     let shared = app.clone();
-    *handle = Some(tokio::spawn(async move {
+    let listener_task = tokio::spawn(async move {
         // One host session at a time. Dropping this task also drops the connection and input guard.
         loop {
             let Ok((socket, peer)) = listener.accept().await else {
@@ -61,16 +68,23 @@ pub async fn start_host_listener(app: SharedApp) -> Result<()> {
         if let Ok(mut inner) = shared.inner.lock() {
             inner.listening = false;
         }
-    }));
+    });
+
+    *handle = Some(HostTasks {
+        listener: listener_task,
+        discovery,
+    });
 
     Ok(())
 }
 
-/// Stops the host listener task, clears active/pending host state, and rotates the pairing code.
+/// Stops the host listener and discovery tasks, clears transient state, and rotates the pairing code.
 pub async fn stop_host_listener(app: &SharedApp) -> Result<()> {
-    if let Some(task) = app.listener.lock().await.take() {
-        task.abort();
-        let _ = task.await;
+    if let Some(tasks) = app.listener.lock().await.take() {
+        tasks.discovery.abort();
+        tasks.listener.abort();
+        let _ = tasks.discovery.await;
+        let _ = tasks.listener.await;
     }
 
     let mut inner = app.lock_inner()?;

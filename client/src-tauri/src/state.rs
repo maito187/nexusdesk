@@ -43,11 +43,17 @@ pub struct DeviceRecord {
 pub struct SessionStatus {
     pub id: String,
     pub code: String,
+    pub local_ips: Vec<String>,
     pub listening: bool,
     pub pending: Option<PendingRequest>,
     pub active: Option<String>,
     pub inbox: String,
     pub devices: Vec<DeviceRecord>,
+}
+
+pub struct HostTasks {
+    pub listener: JoinHandle<()>,
+    pub discovery: JoinHandle<()>,
 }
 
 #[derive(Serialize)]
@@ -71,7 +77,7 @@ pub struct InnerState {
 
 pub struct AppState {
     pub inner: Mutex<InnerState>,
-    pub listener: AsyncMutex<Option<JoinHandle<()>>>,
+    pub listener: AsyncMutex<Option<HostTasks>>,
     pub viewer: AsyncMutex<Option<Channel>>,
     pub inbox: PathBuf,
 }

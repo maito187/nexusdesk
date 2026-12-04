@@ -21,6 +21,7 @@ export type PendingRequest = {
 export type Status = {
   id: string;
   code: string;
+  local_ips: string[];
   listening: boolean;
   pending: PendingRequest | null;
   active: string | null;

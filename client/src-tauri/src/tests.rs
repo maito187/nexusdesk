@@ -20,6 +20,7 @@ use crate::{
     files::save_file,
     host::{handle_request, serve_client},
     input::InputGuard,
+    network::{parse_lan_id, resolve_lan_id_on_port, serve_lan_discovery_on},
     state::{new_pairing_code, AppState, InnerState, SharedApp},
 };
 
@@ -257,5 +258,31 @@ fn native_capture_decodes_as_jpeg() -> Result<()> {
         }
         _ => panic!("missing image"),
     }
+    Ok(())
+}
+
+#[test]
+fn parses_nine_digit_lan_ids() {
+    assert_eq!(parse_lan_id("123 456 789").as_deref(), Some("123456789"));
+    assert_eq!(parse_lan_id("123-456-789").as_deref(), Some("123456789"));
+    assert_eq!(parse_lan_id("123456789").as_deref(), Some("123456789"));
+    assert!(parse_lan_id("192.168.1.10").is_none());
+    assert!(parse_lan_id("12345").is_none());
+}
+
+#[tokio::test]
+async fn lan_discovery_resolves_matching_id_over_udp() -> Result<()> {
+    let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await?;
+    let port = socket.local_addr()?.port();
+    let server = tokio::spawn(serve_lan_discovery_on(socket, "987654321".into()));
+
+    let resolved = resolve_lan_id_on_port("987654321", port).await?;
+    assert_eq!(
+        resolved,
+        std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
+    );
+
+    server.abort();
+    let _ = server.await;
     Ok(())
 }

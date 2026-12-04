@@ -20,8 +20,9 @@ export function SettingsModal({ inbox, onRotateCode, onClose }: SettingsModalPro
 
         <h3>Red</h3>
         <p>
-          Receptor manual en TCP {HOST_PORT}. Conecta por una IP literal de tu LAN o red
-          Tailscale. El firewall de Windows debe permitir este puerto en la red autorizada.
+          Receptor manual en TCP {HOST_PORT} (y descubrimiento UDP 47991 en la red local).
+          Conecta usando la IP LAN/Tailscale o el ID de 9 dígitos dentro de tu misma red Wi-Fi.
+          El firewall de Windows debe permitir NexusDesk en la red privada autorizada.
         </p>
 
         <h3>Seguridad</h3>

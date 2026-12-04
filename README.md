@@ -34,8 +34,8 @@
 
 1. Descarga **`NexusDesk-Setup.exe`** desde la sección [**Releases**](../../releases/latest) e instálalo (creará automáticamente el acceso directo **NexusDesk** en tu Escritorio y Menú Inicio; requiere **WebView2 Runtime**).
 2. Ejecuta **NexusDesk** en ambos equipos Windows.
-3. En el equipo receptor, pulsa **Iniciar receptor** (puerto **TCP `47990`**) y comparte tu IP LAN/Tailscale y el **código de un solo uso**.
-4. En el equipo operador, introduce la IP y el código, pulsa **Conectar** y confirma los permisos en el equipo receptor.
+3. En el equipo receptor, pulsa **Iniciar receptor** (puerto **TCP `47990`** y descubrimiento local **UDP `47991`**) y comparte tu **IP LAN** (mostrada en el panel izquierdo) o tu **ID de 9 dígitos** junto con el **código de un solo uso**.
+4. En el equipo operador, introduce la IP (o el ID de 9 dígitos si ambos están en el mismo Wi-Fi/LAN) y el código, pulsa **Conectar** y confirma los permisos en el equipo receptor.
 
 ---
 
